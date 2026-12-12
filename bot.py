@@ -833,6 +833,7 @@ def callbacks(call):
 
 
 # ---------- BROADCAST ----------
+
 def do_broadcast(m):
 
     text = m.text or m.caption or "📢 Update"
@@ -872,8 +873,9 @@ def do_broadcast(m):
             time.sleep(0.05)
 
         except Exception:
-            pass
-bot.edit_message_text(
+            logging.exception("Broadcast failed for %s", target)
+
+    bot.edit_message_text(
         f"✅ Broadcast completed: {sent}/{len(targets)}",
         m.chat.id,
         status.message_id
