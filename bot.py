@@ -8,6 +8,7 @@ import logging
 import threading
 import requests
 import telebot
+import html
 
 from bs4 import BeautifulSoup
 from telebot import types
@@ -17,166 +18,225 @@ from urllib3.util.retry import Retry
 from pypdf import PdfReader
 from flask import Flask
 
-# ---------- CONFIG ----------
+# ==========================================
+# RANKVERSE AI - CONFIGURATION
+# ==========================================
+
 load_dotenv()
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 WEATHER_API_KEY = os.getenv("WEATHER_API_KEY", "").strip()
-MODEL = os.getenv("MODEL", "openai/gpt-oss-20b").strip()
+
+MODEL = os.getenv(
+    "MODEL",
+    "openai/gpt-oss-20b"
+).strip()
+
 VISION_MODEL = "qwen/qwen3.8-27b"
 
 GROUP_LINK = "https://t.me/rankverse_sectiongc"
+
 DB_FILE = "rankverse_v2.db"
 
 OWNER_ID = 8893317448
 OWNER_USERNAME = "wpxrh"
 
 if not BOT_TOKEN or not GROQ_API_KEY:
-    raise SystemExit("BOT_TOKEN ya GROQ_API_KEY missing hai.")
+    raise SystemExit(
+        "BOT_TOKEN or GROQ_API_KEY missing in Environment."
+    )
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s | %(levelname)s | %(message)s"
+    format="%(asctime)s - %(levelname)s - %(message)s"
 )
 
 bot = telebot.TeleBot(
     BOT_TOKEN,
     parse_mode="HTML",
     threaded=True,
-    num_threads=32
+    num_threads=8
 )
+
+# ==========================================
+# HTTP SESSION
+# ==========================================
 
 HTTP_SESSION = requests.Session()
 
-retries = Retry(
+retry = Retry(
     total=2,
-    backoff_factor=0.1,
+    backoff_factor=0.2,
     status_forcelist=[429, 500, 502, 503, 504]
 )
 
 HTTP_SESSION.mount(
     "https://",
     HTTPAdapter(
-        max_retries=retries,
-        pool_connections=50,
-        pool_maxsize=100
+        max_retries=retry,
+        pool_connections=20,
+        pool_maxsize=30
     )
 )
 
-# ---------- FLASK SERVER ----------
+# ==========================================
+# FLASK SERVER
+# ==========================================
+
 app = Flask(__name__)
 
 @app.route("/")
 def home():
-    return "RankVerse AI is alive and running!"
+    return "RANKVERSE AI is online!"
+
+@app.route("/health")
+def health():
+    return {"status": "online", "bot": "RankVerse AI"}
 
 def keep_alive():
     threading.Thread(
         target=lambda: app.run(
             host="0.0.0.0",
-            port=int(os.environ.get("PORT", 8080))
+            port=int(os.environ.get("PORT", 8080)),
+            use_reloader=False
         ),
         daemon=True
     ).start()
 
+# ==========================================
+# PROMPTS
+# ==========================================
 
-# ---------- PROMPTS ----------
 SYSTEM = (
-    "Act as RANKVERSE AI: a smart, helpful assistant. "
-    "Reply in Hinglish or English. Never use Devanagari script. "
-    "For study questions, answer directly without greeting. "
+    "You are RANKVERSE AI, a smart and helpful assistant. "
+    "Reply in Hinglish or English only. "
+    "Never use Devanagari script. "
+    "For study questions, answer directly without greetings. "
+    "Explain concepts clearly and accurately. "
     "Use emojis sparingly."
 )
 
 HELP_TEXT = (
     "✨ <b>RANKVERSE AI | COMMAND CENTER</b>\n"
     "━━━━━━━━━━━━━━━━━━\n\n"
+
     "🤖 <b>AI Chat & Doubts</b>\n"
-    "Bas apna sawal type karein.\n\n"
+    "Simply send your question.\n\n"
+
     "📸 <b>Photo Doubt</b>\n"
-    "Photo bhejein, solve kar dunga.\n\n"
+    "Send an image for explanation.\n\n"
+
     "📄 <b>PDF Summarizer</b>\n"
-    "PDF bhejein, summary nikal dunga.\n\n"
-    "🌐 <b>Search</b>\n"
+    "Send a PDF file.\n\n"
+
+    "🌐 <b>Web Search</b>\n"
     "<code>/search topic</code>\n\n"
+
     "🌦️ <b>Weather</b>\n"
     "<code>/weather city</code>\n\n"
+
     "⏰ <b>Reminder</b>\n"
     "<code>/remind 10m Study</code>\n\n"
+
     "🗣️ <b>Translator</b>\n"
     "<code>/translate Hindi Hello</code>\n\n"
+
     "📢 <b>Announcement</b>\n"
-    "<code>/all message</code>\n"
-    "━━━━━━━━━━━━━━━━━━"
+    "<code>/all message</code>\n\n"
+
+    "━━━━━━━━━━━━━━━━━━\n"
+    "⚡ Powered by RANKVERSE AI"
 )
 
-# ---------- BOT HELPERS ----------
+# ==========================================
+# BOT HELPERS
+# ==========================================
+
 bot_me = None
+
 sessions = {}
 waiting = {}
 
 def get_me():
     global bot_me
+
     if bot_me is None:
         bot_me = bot.get_me()
+
     return bot_me
 
 def is_owner(user):
     if not user:
         return False
+
     return (
         user.id == OWNER_ID
         or (user.username or "").lower() == OWNER_USERNAME
     )
 
 def get_welcome_data(user):
+
     text = (
-        "✨ <b>RANKVERSE AI</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n"
-        "Heyy mittar! Main aapki smart AI assistant hoon. 💖\n"
-        "Kuch bhi pucho, main help karne ke liye ready hoon!"
+        "✨ <b>WELCOME TO RANKVERSE AI</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "Your smart AI companion is here! 🤖\n\n"
+        "Ask questions, solve doubts, explore topics "
+        "and make your study journey easier.\n\n"
+        "⚡ Smart. Fast. Helpful."
     )
 
     kb = types.InlineKeyboardMarkup()
 
-    kb.add(types.InlineKeyboardButton(
-        "📘 Help & Features",
-        callback_data="help_menu"
-    ))
+    kb.add(
+        types.InlineKeyboardButton(
+            "📘 Help & Features",
+            callback_data="help_menu"
+        )
+    )
 
-    kb.add(types.InlineKeyboardButton(
-        "💬 Join Community",
-        url=GROUP_LINK
-    ))
+    kb.add(
+        types.InlineKeyboardButton(
+            "💬 Join Community",
+            url=GROUP_LINK
+        )
+    )
 
-    kb.add(types.InlineKeyboardButton(
-        "➕ Add to Group",
-        url=f"https://t.me/{get_me().username}?startgroup=true"
-    ))
+    kb.add(
+        types.InlineKeyboardButton(
+            "➕ Add to Group",
+            url=f"https://t.me/{get_me().username}?startgroup=true"
+        )
+    )
 
     if is_owner(user):
-        kb.add(types.InlineKeyboardButton(
-            "📢 Owner Announcement",
-            callback_data="bc_prompt"
-        ))
+        kb.add(
+            types.InlineKeyboardButton(
+                "📢 Owner Announcement",
+                callback_data="bc_prompt"
+            )
+        )
 
     return text, kb
 
+# ==========================================
+# DATABASE
+# ==========================================
 
-# ---------- DATABASE ----------
 db_lock = threading.Lock()
 
 db_conn = sqlite3.connect(
     DB_FILE,
     check_same_thread=False,
-    timeout=10
+    timeout=15
 )
 
 db_conn.execute("PRAGMA journal_mode=WAL")
 
 def init_db():
+
     with db_lock:
+
         db_conn.execute("""
             CREATE TABLE IF NOT EXISTS users(
                 user_id INTEGER PRIMARY KEY,
@@ -198,15 +258,19 @@ def init_db():
         db_conn.commit()
 
 def save_user(user):
+
     if not user:
         return
 
     try:
+
         with db_lock:
+
             db_conn.execute("""
                 INSERT INTO users
                 (user_id, username, first_name, joined_at)
                 VALUES (?, ?, ?, ?)
+
                 ON CONFLICT(user_id) DO UPDATE SET
                 username=excluded.username,
                 first_name=excluded.first_name
@@ -216,21 +280,26 @@ def save_user(user):
                 user.first_name or "",
                 int(time.time())
             ))
+
             db_conn.commit()
 
     except Exception:
         logging.exception("User database error")
 
 def save_chat(chat):
+
     if not chat:
         return
 
     try:
+
         with db_lock:
+
             db_conn.execute("""
                 INSERT INTO chats
                 (chat_id, title, chat_type, added_at)
                 VALUES (?, ?, ?, ?)
+
                 ON CONFLICT(chat_id) DO UPDATE SET
                 title=excluded.title,
                 chat_type=excluded.chat_type
@@ -240,20 +309,43 @@ def save_chat(chat):
                 chat.type,
                 int(time.time())
             ))
+
             db_conn.commit()
 
     except Exception:
         logging.exception("Chat database error")
 
+# ==========================================
+# AI FORMATTING
+# ==========================================
 
-# ---------- AI SYSTEM ----------
 def clean_markdown(text):
-    text = re.sub(r"\*\*(.*?)\*\*", r"<b>\1</b>", text)
-    text = re.sub(r"\*(.*?)\*", r"<i>\1</i>", text)
+
+    text = re.sub(
+        r"\*\*(.*?)\*\*",
+        r"<b>\1</b>",
+        text
+    )
+
+    text = re.sub(
+        r"(?<!\*)\*([^*\n]+)\*(?!\*)",
+        r"<i>\1</i>",
+        text
+    )
+
     return text
 
 def strip_html(text):
-    return re.sub(r"<[^>]+>", "", text)
+
+    return re.sub(
+        r"<[^>]+>",
+        "",
+        text
+    )
+
+# ==========================================
+# GROQ AI ENGINE
+# ==========================================
 
 def groq_ai(
     prompt,
@@ -261,6 +353,7 @@ def groq_ai(
     image_b64=None,
     system_prompt=SYSTEM
 ):
+
     url = "https://api.groq.com/openai/v1/chat/completions"
 
     headers = {
@@ -268,20 +361,29 @@ def groq_ai(
         "Content-Type": "application/json"
     }
 
-    current_model = VISION_MODEL if image_b64 else MODEL
+    current_model = (
+        VISION_MODEL if image_b64 else MODEL
+    )
 
     messages = [
-        {"role": "system", "content": system_prompt}
+        {
+            "role": "system",
+            "content": system_prompt
+        }
     ]
 
     if history:
         messages.extend(history)
 
     if image_b64:
+
         messages.append({
             "role": "user",
             "content": [
-                {"type": "text", "text": prompt},
+                {
+                    "type": "text",
+                    "text": prompt
+                },
                 {
                     "type": "image_url",
                     "image_url": {
@@ -290,7 +392,9 @@ def groq_ai(
                 }
             ]
         })
+
     else:
+
         messages.append({
             "role": "user",
             "content": prompt
@@ -304,31 +408,40 @@ def groq_ai(
     }
 
     try:
+
         response = HTTP_SESSION.post(
             url,
             json=payload,
             headers=headers,
-            timeout=30
+            timeout=35
         )
 
         if response.status_code == 200:
+
             answer = response.json()["choices"][0]["message"]["content"]
+
             return clean_markdown(answer.strip())
 
-        if response.status_code == 429:
-            return "⚠️ Too many requests. Please try again later."
-
         logging.error(
-            "Groq error %s: %s",
+            "Groq API Error %s: %s",
             response.status_code,
             response.text[:500]
         )
 
+        if response.status_code == 429:
+            return "⚠️ AI is busy. Please try again later."
+
         return f"⚠️ AI API Error ({response.status_code})."
 
     except Exception:
-        logging.exception("AI request failed")
+
+        logging.exception("Groq connection error")
+
         return "⚠️ Network issue. Please try again."
+
+# ==========================================
+# SEND AI ANSWER
+# ==========================================
 
 def send_answer(
     chat_id,
@@ -338,6 +451,7 @@ def send_answer(
     image_b64=None,
     system_prompt=SYSTEM
 ):
+
     history = sessions.get(uid, []) if uid else []
 
     answer = groq_ai(
@@ -348,14 +462,17 @@ def send_answer(
     )
 
     if answer.startswith("⚠️"):
+
         bot.send_message(
             chat_id,
             answer,
             reply_to_message_id=message_id
         )
+
         return
 
     try:
+
         bot.send_message(
             chat_id,
             answer[:4000],
@@ -364,6 +481,7 @@ def send_answer(
         )
 
     except Exception:
+
         bot.send_message(
             chat_id,
             strip_html(answer)[:4000],
@@ -372,11 +490,18 @@ def send_answer(
         )
 
     if uid:
+
         history = history[-2:]
 
         history.extend([
-            {"role": "user", "content": prompt},
-            {"role": "assistant", "content": answer}
+            {
+                "role": "user",
+                "content": prompt
+            },
+            {
+                "role": "assistant",
+                "content": answer
+            }
         ])
 
         sessions[uid] = history[-2:]
@@ -384,186 +509,39 @@ def send_answer(
         if len(sessions) > 250:
             sessions.pop(next(iter(sessions)))
 
+# ==========================================
+# WEATHER API - WEATHERAPI.COM
+# ==========================================
 
-# ---------- SEARCH ----------
-def pure_python_search(query):
-    try:
-        response = HTTP_SESSION.get(
-            "https://html.duckduckgo.com/html/",
-            params={"q": query},
-            headers={"User-Agent": "Mozilla/5.0"},
-            timeout=15
-        )
-
-        response.raise_for_status()
-
-        soup = BeautifulSoup(response.text, "html.parser")
-        results = []
-
-        for item in soup.find_all(
-            "div",
-            class_="result__body"
-        )[:3]:
-
-            title = item.find("a", class_="result__a")
-            snippet = item.find("a", class_="result__snippet")
-
-            if title:
-                results.append({
-                    "title": title.get_text(strip=True),
-                    "body": snippet.get_text(strip=True) if snippet else ""
-                })
-
-        return results
-
-    except Exception:
-        logging.exception("Search error")
-        return []
-
-@bot.message_handler(commands=["search"])
-def search_cmd(m):
-    query = m.text.partition(" ")[2].strip()
-
-    if not query:
-        return bot.reply_to(m, "❌ Format: /search topic")
-
-    bot.send_chat_action(m.chat.id, "typing")
-
-    results = pure_python_search(query)
-
-    if results:
-        context = "\n".join(
-            f"{x['title']}: {x['body']}"
-            for x in results
-        )
-
-        prompt = (
-            f"User query: {query}\n"
-            f"Search results:\n{context}\n"
-            "Answer clearly in Hinglish or English."
-        )
-    else:
-        prompt = (
-            f"Search unavailable. Answer from your knowledge: {query}"
-        )
-
-    send_answer(
-        m.chat.id,
-        m.message_id,
-        prompt,
-        m.from_user.id
-    )
-
-
-# ---------- OPENWEATHER ----------
 @bot.message_handler(commands=["weather"])
 def weather_cmd(m):
 
     city = m.text.partition(" ")[2].strip()
 
     if not city:
+
         return bot.reply_to(
             m,
-            "❌ Usage: <code>/weather Agartala</code>",
+            "🌦️ <b>WEATHER COMMAND</b>\n\n"
+            "Usage: <code>/weather city</code>\n\n"
+            "Examples:\n"
+            "• /weather Delhi\n"
+            "• /weather Mumbai\n"
+            "• /weather London\n"
+            "• /weather New York\n"
+            "• /weather Tokyo",
             parse_mode="HTML"
         )
 
-    if not OPENWEATHER_API_KEY:
+    if not WEATHER_API_KEY:
+
         return bot.reply_to(
             m,
-            "⚠️ Weather API key missing. Contact owner."
+            "⚠️ Weather API key is not configured."
         )
-
-    # Tripura state query -> Agartala city
-    search_city = (
-        "Agartala"
-        if city.casefold() == "tripura"
-        else city
-    )
 
     try:
-        geo_response = HTTP_SESSION.get(
-            "https://api.openweathermap.org/geo/1.0/direct",
-            params={
-                "q": f"{search_city},IN",
-                "limit": 1,
-                "appid": OPENWEATHER_API_KEY
-            },
-            timeout=15
-        )
 
-        if geo_response.status_code == 401:
-            return bot.reply_to(
-                m,
-                "⚠️ Invalid API key or key not activated yet."
-            )
-
-        geo_response.raise_for_status()
-
-        locations = geo_response.json()
-
-        if not locations:
-            return bot.reply_to(
-                m,
-                "❌ City not found. Try another city."
-            )
-
-        location = locations[0]
-
-        lat = location["lat"]
-        lon = location["lon"]
-        name = location["name"]
-
-        weather_response = HTTP_SESSION.get(
-            "https://api.openweathermap.org/data/2.5/weather",
-            params={
-                "lat": lat,
-                "lon": lon,
-                "appid": OPENWEATHER_API_KEY,
-                "units": "metric"
-            },
-            timeout=15
-        )
-
-        if weather_response.status_code == 401:
-            return bot.reply_to(
-                m,
-                "⚠️ Invalid API key or key not activated yet."
-            )
-
-        weather_response.raise_for_status()
-
-        data = weather_response.json()
-
-        temp = data["main"]["temp"]
-        feels = data["main"]["feels_like"]
-        humidity = data["main"]["humidity"]
-        wind = data.get("wind", {}).get("speed", 0)
-
-        condition = data["weather"][0]["description"].title()
-
-        display_name = (
-            f"{name}, Tripura"
-            if city.casefold() == "tripura"
-            else name
-        )
-
-# ---------- WEATHER API ----------
-@bot.message_handler(commands=["weather"])
-def weather_cmd(m):
-
-    city = m.text.partition(" ")[2].strip()
-
-    if not city:
-        return bot.reply_to(m, "❌ Usage: /weather Agartala")
-
-    if not WEATHER_API_KEY:
-        return bot.reply_to(m, "⚠️ Weather API key missing.")
-
-    if city.lower() == "tripura":
-        city = "Agartala"
-
-    try:
         response = HTTP_SESSION.get(
             "https://api.weatherapi.com/v1/current.json",
             params={
@@ -577,73 +555,236 @@ def weather_cmd(m):
         data = response.json()
 
         if response.status_code != 200:
+
             error = data.get("error", {})
+
+            code = error.get("code", "Unknown")
+            message = error.get(
+                "message",
+                "Unable to fetch weather."
+            )
+
+            logging.error(
+                "WeatherAPI error %s: %s",
+                code,
+                message
+            )
+
             return bot.reply_to(
                 m,
-                f"⚠️ Weather Error: {error.get('message', 'Unknown error')}"
+                f"⚠️ <b>Weather Error</b>\n"
+                f"{html.escape(str(message))}",
+                parse_mode="HTML"
             )
 
         location = data["location"]
         current = data["current"]
 
         result = (
-            f"🌦️ <b>WEATHER REPORT</b>\n"
-            f"━━━━━━━━━━━━━━━━━━\n"
-            f"📍 Location: {location['name']}, {location['country']}\n\n"
+            "🌦️ <b>WEATHER REPORT</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n\n"
+
+            f"📍 Location: "
+            f"{html.escape(str(location['name']))}, "
+            f"{html.escape(str(location['country']))}\n"
+
+            f"🕒 Local Time: {location['localtime']}\n\n"
+
             f"🌡️ Temperature: {current['temp_c']}°C\n"
             f"🤗 Feels Like: {current['feelslike_c']}°C\n"
+
+            f"☁️ Condition: "
+            f"{html.escape(str(current['condition']['text']))}\n"
+
             f"💧 Humidity: {current['humidity']}%\n"
             f"💨 Wind Speed: {current['wind_kph']} km/h\n"
-            f"☁️ Condition: {current['condition']['text']}\n"
             f"🌞 UV Index: {current['uv']}\n"
-            f"━━━━━━━━━━━━━━━━━━\n"
-            f"⚡ Powered by WeatherAPI.com"
+            f"👁️ Visibility: {current['vis_km']} km\n\n"
+
+            "━━━━━━━━━━━━━━━━━━\n"
+            "⚡ Powered by WeatherAPI.com"
         )
 
-        bot.reply_to(m, result, parse_mode="HTML")
+        bot.reply_to(
+            m,
+            result,
+            parse_mode="HTML"
+        )
+
+    except requests.exceptions.RequestException:
+
+        logging.exception("Weather connection error")
+
+        bot.reply_to(
+            m,
+            "⚠️ Weather service connection failed."
+        )
 
     except Exception:
-        logging.exception("Weather API error")
-        bot.reply_to(m, "⚠️ Weather service temporarily unavailable.")
 
+        logging.exception("Weather command error")
 
+        bot.reply_to(
+            m,
+            "⚠️ Weather service temporarily unavailable."
+        )
 
-# ---------- TRANSLATOR ----------
+# ==========================================
+# WEB SEARCH
+# ==========================================
+
+def pure_python_search(query):
+
+    try:
+
+        response = HTTP_SESSION.get(
+            "https://html.duckduckgo.com/html/",
+            params={"q": query},
+            headers={
+                "User-Agent": "Mozilla/5.0"
+            },
+            timeout=15
+        )
+
+        response.raise_for_status()
+
+        soup = BeautifulSoup(
+            response.text,
+            "html.parser"
+        )
+
+        results = []
+
+        for item in soup.find_all(
+            "div",
+            class_="result__body"
+        )[:3]:
+
+            title = item.find(
+                "a",
+                class_="result__a"
+            )
+
+            snippet = item.find(
+                "a",
+                class_="result__snippet"
+            )
+
+            if title:
+
+                results.append({
+                    "title": title.get_text(strip=True),
+                    "body": (
+                        snippet.get_text(strip=True)
+                        if snippet else ""
+                    )
+                })
+
+        return results
+
+    except Exception:
+
+        logging.exception("Search error")
+
+        return []
+
+@bot.message_handler(commands=["search"])
+def search_cmd(m):
+
+    query = m.text.partition(" ")[2].strip()
+
+    if not query:
+
+        return bot.reply_to(
+            m,
+            "❌ Usage: /search topic"
+        )
+
+    bot.send_chat_action(
+        m.chat.id,
+        "typing"
+    )
+
+    results = pure_python_search(query)
+
+    if results:
+
+        context = "\n".join(
+            f"{x['title']}: {x['body']}"
+            for x in results
+        )
+
+        prompt = (
+            f"User query: {query}\n"
+            f"Search results:\n{context}\n"
+            "Answer helpfully in Hinglish or English. "
+            "Do not invent facts."
+        )
+
+    else:
+
+        prompt = (
+            f"Web search is unavailable. "
+            f"Answer from your knowledge: {query}"
+        )
+
+    send_answer(
+        m.chat.id,
+        m.message_id,
+        prompt,
+        m.from_user.id
+    )
+
+# ==========================================
+# TRANSLATOR
+# ==========================================
+
 @bot.message_handler(commands=["translate"])
 def translate_cmd(m):
 
     args = m.text.partition(" ")[2].strip().split(" ", 1)
 
     if len(args) < 2:
+
         return bot.reply_to(
             m,
             "❌ Format: /translate language text"
         )
 
-    bot.send_chat_action(m.chat.id, "typing")
+    bot.send_chat_action(
+        m.chat.id,
+        "typing"
+    )
 
     result = groq_ai(
-        f"Translate this into {args[0]}: {args[1]}",
+        f"Translate into {args[0]}:\n{args[1]}",
         system_prompt="You are an expert translator."
     )
 
     bot.reply_to(
         m,
-        f"🌐 <b>Translation:</b>\n{result}",
+        f"🌐 <b>TRANSLATION</b>\n\n{result}",
         parse_mode="HTML"
     )
 
+# ==========================================
+# REMINDER
+# ==========================================
 
-# ---------- REMINDER ----------
 def send_reminder(chat_id, task, user_tag):
+
     try:
+
         bot.send_message(
             chat_id,
-            f"⏰ <b>REMINDER FOR {user_tag}</b>\n\n{task}",
+            f"⏰ <b>REMINDER FOR {html.escape(user_tag)}</b>\n\n"
+            f"{html.escape(task)}",
             parse_mode="HTML"
         )
+
     except Exception:
-        logging.exception("Reminder error")
+
+        logging.exception("Reminder delivery error")
 
 @bot.message_handler(commands=["remind"])
 def remind_cmd(m):
@@ -651,16 +792,18 @@ def remind_cmd(m):
     args = m.text.partition(" ")[2].strip()
 
     match = re.match(
-        r"(\d+)\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes)\s+(.*)",
+        r"(\d+)\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes)\s+(.+)",
         args,
         re.IGNORECASE
     )
 
     if not match:
+
         return bot.reply_to(
             m,
-            "❌ Format: <code>/remind 10m Study</code>\n"
-            "Or <code>/remind 2h Study</code>",
+            "❌ Usage:\n"
+            "<code>/remind 10m Study</code>\n"
+            "<code>/remind 2h Revision</code>",
             parse_mode="HTML"
         )
 
@@ -668,13 +811,21 @@ def remind_cmd(m):
     unit = match.group(2).lower()
     task = match.group(3).strip()
 
-    minutes = amount * 60 if unit.startswith("h") else amount
+    minutes = (
+        amount * 60
+        if unit.startswith("h")
+        else amount
+    )
 
-    if minutes <= 0 or not task:
-        return bot.reply_to(m, "❌ Invalid reminder.")
+    if minutes <= 0 or minutes > 10080:
+
+        return bot.reply_to(
+            m,
+            "⚠️ Reminder must be between 1 minute and 7 days."
+        )
 
     user_tag = (
-        f"@{m.from_user.username}"
+        "@" + m.from_user.username
         if m.from_user.username
         else m.from_user.first_name
     )
@@ -682,7 +833,11 @@ def remind_cmd(m):
     threading.Timer(
         minutes * 60,
         send_reminder,
-        args=[m.chat.id, task, user_tag]
+        args=[
+            m.chat.id,
+            task,
+            user_tag
+        ]
     ).start()
 
     bot.reply_to(
@@ -690,85 +845,128 @@ def remind_cmd(m):
         f"✅ Reminder set for {minutes} minutes!"
     )
 
+# ==========================================
+# PDF SUMMARIZER
+# ==========================================
 
-# ---------- PDF SUMMARIZER ----------
 @bot.message_handler(content_types=["document"])
 def pdf_handler(m):
 
     save_user(m.from_user)
 
     if m.document.mime_type != "application/pdf":
-        return bot.reply_to(m, "❌ Only PDF files are supported.")
 
-    bot.send_chat_action(m.chat.id, "typing")
+        return bot.reply_to(
+            m,
+            "❌ Only PDF files are supported."
+        )
+
+    bot.send_chat_action(
+        m.chat.id,
+        "typing"
+    )
 
     temp_path = f"temp_{m.document.file_id}.pdf"
 
     try:
-        file_info = bot.get_file(m.document.file_id)
-        downloaded = bot.download_file(file_info.file_path)
+
+        file_info = bot.get_file(
+            m.document.file_id
+        )
+
+        downloaded = bot.download_file(
+            file_info.file_path
+        )
 
         with open(temp_path, "wb") as f:
             f.write(downloaded)
 
         reader = PdfReader(temp_path)
 
-        text = "".join(
-            page.extract_text() or ""
-            for page in reader.pages
-        )[:15000]
+        extracted = []
 
-        if len(text) < 50:
-            return bot.reply_to(m, "⚠️ No readable text found.")
+        for page in reader.pages:
+            extracted.append(
+                page.extract_text() or ""
+            )
 
-        bot.reply_to(m, "⏳ Summarizing your PDF...")
+        text = "\n".join(extracted)[:15000]
+
+        if len(text.strip()) < 50:
+
+            return bot.reply_to(
+                m,
+                "⚠️ No readable text found in this PDF."
+            )
+
+        bot.reply_to(
+            m,
+            "⏳ Summarizing your PDF..."
+        )
 
         send_answer(
             m.chat.id,
             m.message_id,
-            f"Summarize this PDF:\n{text}",
+            f"Summarize this PDF clearly:\n\n{text}",
             m.from_user.id,
             system_prompt="You are an expert PDF summarizer."
         )
 
     except Exception:
-        logging.exception("PDF error")
-        bot.reply_to(m, "⚠️ PDF processing error.")
+
+        logging.exception("PDF processing error")
+
+        bot.reply_to(
+            m,
+            "⚠️ PDF processing failed."
+        )
 
     finally:
+
         if os.path.exists(temp_path):
             os.remove(temp_path)
 
+# ==========================================
+# ALL COMMAND
+# ==========================================
 
-# ---------- ALL COMMAND ----------
 @bot.message_handler(commands=["all"])
 def all_cmd(m):
 
     text = m.text.partition(" ")[2].strip()
 
     if not text:
+
         return bot.reply_to(
             m,
-            "❌ Format: /all message"
+            "❌ Usage: /all message"
         )
 
     bot.reply_to(
         m,
-        f"📢 <b>ATTENTION EVERYONE!</b>\n\n{text}\n\n"
-        "Telegram bots cannot automatically tag every member.",
+        "📢 <b>ATTENTION EVERYONE!</b>\n\n"
+        f"{html.escape(text)}\n\n"
+        "Telegram does not allow bots to automatically "
+        "mention every group member.",
         parse_mode="HTML"
     )
 
+# ==========================================
+# START & RESET
+# ==========================================
 
-# ---------- START ----------
 @bot.message_handler(commands=["start", "reset"])
 def start(m):
 
     waiting.pop(m.from_user.id, None)
+
     save_user(m.from_user)
 
     if m.chat.type == "private":
-        text, kb = get_welcome_data(m.from_user)
+
+        text, kb = get_welcome_data(
+            m.from_user
+        )
 
         bot.send_message(
             m.chat.id,
@@ -776,17 +974,29 @@ def start(m):
             reply_markup=kb
         )
 
+    elif m.text.startswith("/reset"):
 
-# ---------- HELP ----------
+        sessions.pop(m.from_user.id, None)
+
+        bot.reply_to(
+            m,
+            "✅ Your AI conversation has been reset."
+        )
+
+# ==========================================
+# HELP
+# ==========================================
+
 @bot.message_handler(commands=["help"])
 def help_command(m):
 
     kb = types.InlineKeyboardMarkup()
-
-    kb.add(types.InlineKeyboardButton(
-        "🔙 Back",
-        callback_data="back_to_menu"
-    ))
+    kb.add(
+        types.InlineKeyboardButton(
+            "🔙 Back",
+            callback_data="back_to_menu"
+        )
+    )
 
     bot.send_message(
         m.chat.id,
@@ -794,8 +1004,10 @@ def help_command(m):
         reply_markup=kb
     )
 
+# ==========================================
+# CALLBACKS
+# ==========================================
 
-# ---------- CALLBACKS ----------
 @bot.callback_query_handler(func=lambda call: True)
 def callbacks(call):
 
@@ -808,32 +1020,40 @@ def callbacks(call):
 
         kb = types.InlineKeyboardMarkup()
 
-        kb.add(types.InlineKeyboardButton(
-            "🔙 Back",
-            callback_data="back_to_menu"
-        ))
+        kb.add(
+            types.InlineKeyboardButton(
+                "🔙 Back",
+                callback_data="back_to_menu"
+            )
+        )
 
         try:
+
             bot.edit_message_text(
                 HELP_TEXT,
                 call.message.chat.id,
                 call.message.message_id,
                 reply_markup=kb
             )
+
         except Exception:
             pass
 
     elif call.data == "back_to_menu":
 
-        text, kb = get_welcome_data(call.from_user)
+        text, kb = get_welcome_data(
+            call.from_user
+        )
 
         try:
+
             bot.edit_message_text(
                 text,
                 call.message.chat.id,
                 call.message.message_id,
                 reply_markup=kb
             )
+
         except Exception:
             pass
 
@@ -846,41 +1066,71 @@ def callbacks(call):
 
         bot.send_message(
             call.message.chat.id,
-            "📢 Broadcast mode ON. Send your message or /reset."
+            "📢 <b>Broadcast Mode ON</b>\n\n"
+            "Send your announcement now.\n"
+            "Use /reset to cancel.",
+            parse_mode="HTML"
         )
 
-
-# ---------- BROADCAST ----------
+# ==========================================
+# BROADCAST SYSTEM
+# ==========================================
 
 def do_broadcast(m):
+
+    if not is_owner(m.from_user):
+        return
 
     text = m.text or m.caption or "📢 Update"
 
     try:
+
         with db_lock:
-            targets = list(set(
-                [r[0] for r in db_conn.execute("SELECT user_id FROM users")]
-                +
-                [r[0] for r in db_conn.execute("SELECT chat_id FROM chats")]
-            ))
+
+            users = [
+                r[0]
+                for r in db_conn.execute(
+                    "SELECT user_id FROM users"
+                )
+            ]
+
+            chats = [
+                r[0]
+                for r in db_conn.execute(
+                    "SELECT chat_id FROM chats"
+                )
+            ]
+
+        targets = list(set(users + chats))
+
     except Exception:
+
         logging.exception("Broadcast database error")
+
         targets = []
 
     sent = 0
 
-    status = bot.reply_to(m, "⏳ Broadcasting...")
+    status = bot.reply_to(
+        m,
+        "⏳ Broadcasting..."
+    )
 
     for target in targets:
+
         try:
+
             if m.content_type == "photo":
+
                 bot.send_photo(
                     target,
                     m.photo[-1].file_id,
-                    caption=m.caption,
+                    caption=m.caption or "",
                     parse_mode="HTML"
                 )
+
             else:
+
                 bot.send_message(
                     target,
                     text,
@@ -888,19 +1138,28 @@ def do_broadcast(m):
                 )
 
             sent += 1
+
             time.sleep(0.05)
 
         except Exception:
-            logging.exception("Broadcast failed for %s", target)
+
+            logging.warning(
+                "Broadcast failed for %s",
+                target
+            )
 
     bot.edit_message_text(
-        f"✅ Broadcast completed: {sent}/{len(targets)}",
+        f"✅ Broadcast completed!\n\n"
+        f"Sent: {sent}\n"
+        f"Total: {len(targets)}",
         m.chat.id,
         status.message_id
-    )
+       )
 
+# ==========================================
+# PHOTO HANDLER
+# ==========================================
 
-# ---------- PHOTO AI ----------
 @bot.message_handler(content_types=["photo"])
 def photo_handler(m):
 
@@ -910,8 +1169,11 @@ def photo_handler(m):
         waiting.get(m.from_user.id) == "broadcast"
         and is_owner(m.from_user)
     ):
+
         waiting.pop(m.from_user.id)
+
         do_broadcast(m)
+
         return
 
     if m.chat.type in ("group", "supergroup"):
@@ -931,16 +1193,21 @@ def photo_handler(m):
             return
 
     try:
-        file_info = bot.get_file(m.photo[-1].file_id)
 
-        downloaded = bot.download_file(file_info.file_path)
+        file_info = bot.get_file(
+            m.photo[-1].file_id
+        )
+
+        downloaded = bot.download_file(
+            file_info.file_path
+        )
 
         image_b64 = base64.b64encode(
             downloaded
         ).decode("utf-8")
 
         send_answer(
-            m.chat.id,      
+            m.chat.id,
             m.message_id,
             m.caption or "Explain this image.",
             m.from_user.id,
@@ -948,11 +1215,18 @@ def photo_handler(m):
         )
 
     except Exception:
+
         logging.exception("Photo AI error")
-        bot.reply_to(m, "⚠️ Photo processing error.")
 
+        bot.reply_to(
+            m,
+            "⚠️ Image processing failed."
+        )
 
-# ---------- TEXT HANDLER ----------
+# ==========================================
+# TEXT HANDLER
+# ==========================================
+
 @bot.message_handler(content_types=["text"])
 def text_handler(m):
 
@@ -966,8 +1240,11 @@ def text_handler(m):
         waiting.get(m.from_user.id) == "broadcast"
         and is_owner(m.from_user)
     ):
+
         waiting.pop(m.from_user.id)
+
         do_broadcast(m)
+
         return
 
     if m.chat.type in ("group", "supergroup"):
@@ -976,7 +1253,10 @@ def text_handler(m):
 
         username = get_me().username
 
-        mentioned = f"@{username.lower()}" in m.text.lower()
+        mentioned = (
+            f"@{username.lower()}"
+            in m.text.lower()
+        )
 
         replied = (
             m.reply_to_message
@@ -1000,10 +1280,14 @@ def text_handler(m):
             prompt or "Hello",
             None
         )
-
-        return
+    return
 
     save_user(m.from_user)
+
+    bot.send_chat_action(
+        m.chat.id,
+        "typing"
+    )
 
     send_answer(
         m.chat.id,
@@ -1012,20 +1296,27 @@ def text_handler(m):
         m.from_user.id
     )
 
+# ==========================================
+# MAIN
+# ==========================================
 
-# ---------- MAIN ----------
 def main():
 
     init_db()
 
     try:
+
         bot.remove_webhook()
+
     except Exception:
-        pass
+
+        logging.exception("Webhook removal warning")
 
     keep_alive()
 
-    logging.info("RANKVERSE AI started successfully!")
+    logging.info(
+        "⚡ RANKVERSE AI STARTED SUCCESSFULLY"
+    )
 
     bot.infinity_polling(
         skip_pending=True,
@@ -1033,7 +1324,7 @@ def main():
         long_polling_timeout=25
     )
 
-
 if __name__ == "__main__":
+
     main()
-    
+        
