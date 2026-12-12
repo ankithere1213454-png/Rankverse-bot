@@ -22,8 +22,7 @@ load_dotenv()
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
-OPENWEATHER_API_KEY = os.getenv("OPENWEATHER_API_KEY", "").strip()
-
+WEATHER_API_KEY = os.getenv("WEATHER_API_KEY", "").strip()
 MODEL = os.getenv("MODEL", "openai/gpt-oss-20b").strip()
 VISION_MODEL = "qwen/qwen3.8-27b"
 
