@@ -548,45 +548,64 @@ def weather_cmd(m):
             else name
         )
 
+# ---------- WEATHER API ----------
+@bot.message_handler(commands=["weather"])
+def weather_cmd(m):
+
+    city = m.text.partition(" ")[2].strip()
+
+    if not city:
+        return bot.reply_to(m, "❌ Usage: /weather Agartala")
+
+    if not WEATHER_API_KEY:
+        return bot.reply_to(m, "⚠️ Weather API key missing.")
+
+    if city.lower() == "tripura":
+        city = "Agartala"
+
+    try:
+        response = HTTP_SESSION.get(
+            "https://api.weatherapi.com/v1/current.json",
+            params={
+                "key": WEATHER_API_KEY,
+                "q": city,
+                "aqi": "yes"
+            },
+            timeout=15
+        )
+
+        data = response.json()
+
+        if response.status_code != 200:
+            error = data.get("error", {})
+            return bot.reply_to(
+                m,
+                f"⚠️ Weather Error: {error.get('message', 'Unknown error')}"
+            )
+
+        location = data["location"]
+        current = data["current"]
+
         result = (
             f"🌦️ <b>WEATHER REPORT</b>\n"
             f"━━━━━━━━━━━━━━━━━━\n"
-            f"📍 Location: {display_name}\n\n"
-            f"🌡️ Temperature: {temp}°C\n"
-            f"🤗 Feels Like: {feels}°C\n"
-            f"💧 Humidity: {humidity}%\n"
-            f"💨 Wind Speed: {wind} m/s\n"
-            f"☁️ Condition: {condition}\n"
+            f"📍 Location: {location['name']}, {location['country']}\n\n"
+            f"🌡️ Temperature: {current['temp_c']}°C\n"
+            f"🤗 Feels Like: {current['feelslike_c']}°C\n"
+            f"💧 Humidity: {current['humidity']}%\n"
+            f"💨 Wind Speed: {current['wind_kph']} km/h\n"
+            f"☁️ Condition: {current['condition']['text']}\n"
+            f"🌞 UV Index: {current['uv']}\n"
             f"━━━━━━━━━━━━━━━━━━\n"
-            f"⚡ Powered by OpenWeather"
+            f"⚡ Powered by WeatherAPI.com"
         )
 
-        bot.reply_to(
-            m,
-            result,
-            parse_mode="HTML"
-        )
-
-    except requests.exceptions.HTTPError:
-        logging.exception("OpenWeather HTTP error")
-        bot.reply_to(
-            m,
-            "⚠️ Weather API error. Check API key activation."
-        )
-
-    except requests.exceptions.RequestException:
-        logging.exception("Weather connection error")
-        bot.reply_to(
-            m,
-            "⚠️ Weather service connection failed."
-        )
+        bot.reply_to(m, result, parse_mode="HTML")
 
     except Exception:
-        logging.exception("Weather error")
-        bot.reply_to(
-            m,
-            "⚠️ Weather service temporarily unavailable."
-        )
+        logging.exception("Weather API error")
+        bot.reply_to(m, "⚠️ Weather service temporarily unavailable.")
+
 
 
 # ---------- TRANSLATOR ----------
