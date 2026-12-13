@@ -475,6 +475,134 @@ def groq_ai(
         })
 
     payload = {
+# ==========================================
+# AI FORMATTING
+# ==========================================
+
+def clean_markdown(text):
+    # Markdown to HTML
+    text = re.sub(r"\*\*(.*?)\*\*", r"<b>\1</b>", text)
+    text = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"<i>\1</i>", text)
+
+    # LaTeX Math Symbols replacement
+    replacements = {
+        r'\\lambda': 'λ', r'\\alpha': 'α', r'\\beta': 'β', 
+        r'\\gamma': 'γ', r'\\delta': 'δ', r'\\Delta': 'Δ', 
+        r'\\pi': 'π', r'\\mu': 'μ', r'\\theta': 'θ', 
+        r'\\times': '×', r'\\rightarrow': '→', r'\\to': '→', 
+        r'\\implies': '⇒', r'\\approx': '≈', r'\\ge': '≥', 
+        r'\\le': '≤', r'\\neq': '≠', r'\\infty': '∞', 
+        r'\\cdot': '·', r'\\circ': '°', r'\\pm': '±'
+    }
+    for k, v in replacements.items():
+        text = re.sub(k, v, text)
+        
+    # Superscripts & Subscripts
+    text = re.sub(r'\^2', '²', text)
+    text = re.sub(r'\^3', '³', text)
+    text = re.sub(r'\^0', '⁰', text)
+    text = re.sub(r'\^1', '¹', text)
+    text = re.sub(r'_0', '₀', text)
+    text = re.sub(r'_1', '₁', text)
+    text = re.sub(r'_2', '₂', text)
+    
+    # Fractions and Square roots
+    text = re.sub(r'\\frac\{([^}]+)\}\{([^}]+)\}', r'(\1)/(\2)', text)
+    text = re.sub(r'\\sqrt\{([^}]+)\}', r'√(\1)', text)
+    text = re.sub(r'\\sqrt', '√', text)
+    
+    # Remove text formatting
+    text = re.sub(r'\\text\{([^}]+)\}', r'\1', text)
+    text = re.sub(r'\\mathbf\{([^}]+)\}', r'\1', text)
+    text = re.sub(r'\\mathrm\{([^}]+)\}', r'\1', text)
+    
+    # Remove remaining backslashes
+    text = re.sub(r'\\([a-zA-Z]+)', r'\1', text)
+    
+    # Remove dollar signs completely
+    text = text.replace('$', '')
+
+    return text
+
+def strip_html(text):
+
+    return re.sub(
+        r"<[^>]+>",
+        "",
+        text
+    )
+
+# ==========================================
+# GROQ AI ENGINE (Text) & OPENROUTER (Image)
+# ==========================================
+
+def groq_ai(
+    prompt,
+    history=None,
+    image_b64=None,
+    system_prompt=SYSTEM
+):
+    # Agar photo hai toh OpenRouter use karo
+    if image_b64:
+        url = "https://openrouter.ai/api/v1/chat/completions"
+        headers = {
+            "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+            "Content-Type": "application/json"
+        }
+        current_model = VISION_MODEL
+    # Agar sirf text hai toh Groq use karo
+    else:
+        url = "https://api.groq.com/openai/v1/chat/completions"
+        headers = {
+            "Authorization": f"Bearer {GROQ_API_KEY}",
+            "Content-Type": "application/json"
+        }
+        current_model = MODEL
+
+    messages = [
+        {
+            "role": "system",
+            "content": system_prompt
+        }
+    ]
+
+    if history:
+        messages.extend(history)
+
+    if image_b64:
+        prompt = (
+            "Analyze the uploaded image carefully. "
+            "Read all visible questions and options. "
+            "Solve each readable question independently. "
+            "Give the correct option and a short explanation. "
+            "Do not invent unreadable text or missing options. "
+            "If a question is ambiguous, clearly identify it. "
+            "Never include internal deliberations or repeated analysis. "
+            "Start directly with the answer. Do NOT say 'Hello', 'Here are the solutions', or 'I have analyzed the image'.\n\n"
+            + prompt
+        )
+        messages.append({
+            "role": "user",
+            "content": [
+                {
+                    "type": "text",
+                    "text": prompt
+                },
+                {
+                    "type": "image_url",
+                    "image_url": {
+                        "url": f"data:image/jpeg;base64,{image_b64}"
+                    }
+                }
+            ]
+        })
+    else:
+        messages.append({
+            "role": "user",
+            "content": prompt
+        })
+
+    payload = {
         "model": current_model,
         "messages": messages,
         "temperature": 0.1,
@@ -510,7 +638,6 @@ def groq_ai(
     except Exception:
         logging.exception("AI connection error")
         return "⚠️ Network issue. Please try again."
-
 # ==========================================
 # SEND AI ANSWER
 # ==========================================
