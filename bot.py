@@ -32,7 +32,7 @@ MODEL = os.getenv(
     "openai/gpt-oss-20b"
 ).strip()
 
-VISION_MODEL = "qwen/qwen3.8-27b"
+VISION_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct"
 
 GROUP_LINK = "https://t.me/rankverse_sectiongc"
 
@@ -1302,53 +1302,53 @@ def text_handler(m):
 
     if m.chat.type in ("group", "supergroup"):
 
-        save_chat(m.chat)
+    save_chat(m.chat)
 
-        username = get_me().username
+    username = get_me().username
 
-        mentioned = (
-            f"@{username.lower()}"
-            in m.text.lower()
-        )
-
-        replied = (
-            m.reply_to_message
-            and m.reply_to_message.from_user
-            and m.reply_to_message.from_user.id == get_me().id
-        )
-
-        if not (mentioned or replied):
-            return
-
-        prompt = re.sub(
-            rf"@{re.escape(username)}",
-            "",
-            m.text,
-            flags=re.IGNORECASE
-        ).strip()
-
-        send_answer(
-            m.chat.id,
-            m.message_id,
-            prompt or "Hello",
-            None
-        )
-    return
-
-    save_user(m.from_user)
-
-    bot.send_chat_action(
-        m.chat.id,
-        "typing"
+    mentioned = (
+        f"@{username.lower()}"
+        in m.text.lower()
     )
+
+    replied = (
+        m.reply_to_message
+        and m.reply_to_message.from_user
+        and m.reply_to_message.from_user.id == get_me().id
+    )
+
+    if not (mentioned or replied):
+        return
+
+    prompt = re.sub(
+        rf"@{re.escape(username)}",
+        "",
+        m.text,
+        flags=re.IGNORECASE
+    ).strip()
 
     send_answer(
         m.chat.id,
         m.message_id,
-        m.text,
-        m.from_user.id
+        prompt or "Hello",
+        None
     )
+    return                              # ⬅️ 8 spaces (if ke andar)
 
+# ---- private chat yahan aata hai ----
+save_user(m.from_user)
+
+bot.send_chat_action(
+    m.chat.id,
+    "typing"
+)
+
+send_answer(
+    m.chat.id,
+    m.message_id,
+    m.text,
+    m.from_user.id
+)
 # ==========================================
 # MAIN
 # ==========================================
