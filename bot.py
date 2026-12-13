@@ -367,6 +367,38 @@ def all_cmd(m):
 @bot.message_handler(commands=["start", "reset"])
 def start(m):
     waiting.pop(m.from_user.id, None)
+    save_user(m.from_user)
+    if m.chat.type == "private":
+        text, kb = get_welcome_data(m.from_user)
+        bot.send_message(m.chat.id, text, reply_markup=kb)
+    elif m.text.startswith("/reset"):
+        sessions.pop(m.from_user.id, None)
+        bot.reply_to(m, "✅ Your AI conversation has been reset.")
+
+@bot.message_handler(commands=["help"])
+def help_command(m):
+    kb = types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("🔙 Back", callback_data="back_to_menu"))
+    bot.send_message(m.chat.id, HELP_TEXT, reply_markup=kb)
+
+@bot.callback_query_handler(func=lambda call: True)
+def callbacks(call):
+    try: bot.answer_callback_query(call.id)
+    except Exception: pass
+    if call.data == "help_menu":
+        kb = types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("🔙 Back", callback_data="back_to_menu"))
+        try: bot.edit_message_text(HELP_TEXT, call.message.chat.id, call.message.message_id, reply_markup=kb)
+        except Exception: pass
+    elif call.data == "back_to_menu":
+        text, kb = get_welcome_data(call.from_user)
+        try: bot.edit_message_text(text, call.message.chat.id, call.message.message_id, reply_markup=kb)
+        except Exception: pass
+    elif call.data == "bc_prompt":
+        if not is_owner(call.from_user): return
+        waiting[call.from_user.id] = "broadcast"
+        bot.send_message(call.message.chat.id, "📢 <b>Broadcast Mode ON</b>\n\nSend your announcement now.\nUse /reset to cancel.", parse_mode="HTML")
+@bot.message_handler(commands=["start", "reset"])
+def start(m):
+    waiting.pop(m.from_user.id, None)
        save_user(m.from_user)
     if m.chat.type == "private":
         text, kb = get_welcome_data(m.from_user)
