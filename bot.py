@@ -155,16 +155,13 @@ SYSTEM = (
     "Calculation:\n"
     "Final Answer:\n\n"
 
-    "FORMATTING:\n"
-    "Use clean, readable Telegram-compatible HTML when formatting "
-    "is needed. Use short headings and bullet points.\n"
-    "Do not output Markdown symbols such as ** or ##.\n"
-    "Do not output raw LaTeX, dollar signs, or escaped equations.\n"
-    "Use readable Unicode symbols such as λ, Δ, π, ×, √, ² and ₀.\n"
-    "Keep answers concise but sufficiently explained.\n"
-    "Do not add unnecessary introductions or conclusions."
-)
-
+  "FORMATTING:\n"
+"Use clean, readable Telegram-compatible HTML when formatting is needed.\n"
+"STRICT RULE: NEVER output LaTeX code, NEVER use dollar signs ($), NEVER use \\frac, \\lambda, etc.\n"
+"Write math in plain text using Unicode. Example: instead of $\\lambda = \\frac{h}{mv}$, write λ = h / (mv).\n"
+"Do not output Markdown symbols such as ** or ##.\n"
+"Keep answers concise but sufficiently explained.\n"
+    
 HELP_TEXT = (
     "✨ <b>RANKVERSE AI | COMMAND CENTER</b>\n"
     "━━━━━━━━━━━━━━━━━━\n\n"
@@ -382,7 +379,6 @@ def clean_markdown(text):
     )
 
     return text
-
 def strip_html(text):
 
     return re.sub(
@@ -425,14 +421,15 @@ def groq_ai(
     if image_b64:
 
         prompt = (
-            "Analyze the uploaded image carefully. "
-            "Read all visible questions and options. "
-            "Solve each readable question independently. "
-            "Give the correct option and a short explanation. "
-            "Do not invent unreadable text or missing options. "
-            "If a question is ambiguous, clearly identify it. "
-            "Never include internal deliberations or repeated analysis.\n\n"
-            + prompt
+    "Analyze the uploaded image carefully. "
+    "Read all visible questions and options. "
+    "Solve each readable question independently. "
+    "Give the correct option and a short explanation. "
+    "Do not invent unreadable text or missing options. "
+    "If a question is ambiguous, clearly identify it. "
+    "Never include internal deliberations or repeated analysis. "
+    "Start directly with the answer. Do NOT say 'Hello', 'Here are the solutions', or 'I have analyzed the image'.\n\n"
+    + prompt
         )
 
         messages.append({
@@ -459,10 +456,10 @@ def groq_ai(
         })
 
     payload = {
-        "model": current_model,
-        "messages": messages,
-        "temperature": 0.1,
-        "max_tokens": 800
+    "model": current_model,
+    "messages": messages,
+    "temperature": 0.1,
+    "max_tokens": 4000
     }
 
     try:
@@ -1300,55 +1297,61 @@ def text_handler(m):
 
         return
 
+    # Yahan se Group ka check shuru hota hai
     if m.chat.type in ("group", "supergroup"):
 
-    save_chat(m.chat)
+        save_chat(m.chat)
 
-    username = get_me().username
+        username = get_me().username
 
-    mentioned = (
-        f"@{username.lower()}"
-        in m.text.lower()
+        mentioned = (
+            f"@{username.lower()}"
+            in m.text.lower()
+        )
+
+        replied = (
+            m.reply_to_message
+            and m.reply_to_message.from_user
+            and m.reply_to_message.from_user.id == get_me().id
+        )
+
+        if not (mentioned or replied):
+            return
+
+        prompt = re.sub(
+            rf"@{re.escape(username)}",
+            "",
+            m.text,
+            flags=re.IGNORECASE
+        ).strip()
+
+        send_answer(
+            m.chat.id,
+            m.message_id,
+            prompt or "Hello",
+            None
+        )
+        
+        # YEH RETURN GROUP KE ANDAR HAI, ISLIYE 8 SPACES (2 TABS) PAR HAI
+        return                              
+
+    # ==========================================
+    # PRIVATE CHAT HANDLER (Group se bahar)
+    # ==========================================
+    
+    save_user(m.from_user)
+
+    bot.send_chat_action(
+        m.chat.id,
+        "typing"
     )
-
-    replied = (
-        m.reply_to_message
-        and m.reply_to_message.from_user
-        and m.reply_to_message.from_user.id == get_me().id
-    )
-
-    if not (mentioned or replied):
-        return
-
-    prompt = re.sub(
-        rf"@{re.escape(username)}",
-        "",
-        m.text,
-        flags=re.IGNORECASE
-    ).strip()
 
     send_answer(
         m.chat.id,
         m.message_id,
-        prompt or "Hello",
-        None
-    )
-    return                              # ⬅️ 8 spaces (if ke andar)
-
-# ---- private chat yahan aata hai ----
-save_user(m.from_user)
-
-bot.send_chat_action(
-    m.chat.id,
-    "typing"
-)
-
-send_answer(
-    m.chat.id,
-    m.message_id,
-    m.text,
-    m.from_user.id
-)
+        m.text,
+        m.from_user.id
+        )
 # ==========================================
 # MAIN
 # ==========================================
