@@ -452,7 +452,6 @@ if image_b64:
         ]
     })
 
-            
 
 payload = {
     "model": current_model,
@@ -461,26 +460,25 @@ payload = {
     "max_tokens": 800
 }
 
-    try:
+try:
+    response = HTTP_SESSION.post(
+        url,
+        json=payload,
+        headers=headers,
+        timeout=35
+    )
 
-        response = HTTP_SESSION.post(
-            url,
-            json=payload,
-            headers=headers,
-            timeout=35
-        )
+    if response.status_code == 200:
+        answer = response.json()["choices"][0]["message"]["content"]
+        return clean_markdown(answer.strip())
 
-        if response.status_code == 200:
+    logging.error(
+        "Groq API Error %s: %s",
+        response.status_code,
+        response.text[:500]
+    )
 
-            answer = response.json()["choices"][0]["message"]["content"]
 
-            return clean_markdown(answer.strip())
-
-        logging.error(
-            "Groq API Error %s: %s",
-            response.status_code,
-            response.text[:500]
-        )
 
         if response.status_code == 429:
             return "⚠️ AI is busy. Please try again later."
