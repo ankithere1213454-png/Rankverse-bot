@@ -155,13 +155,15 @@ SYSTEM = (
     "Calculation:\n"
     "Final Answer:\n\n"
 
-  "FORMATTING:\n"
-"Use clean, readable Telegram-compatible HTML when formatting is needed.\n"
-"STRICT RULE: NEVER output LaTeX code, NEVER use dollar signs ($), NEVER use \\frac, \\lambda, etc.\n"
-"Write math in plain text using Unicode. Example: instead of $\\lambda = \\frac{h}{mv}$, write λ = h / (mv).\n"
-"Do not output Markdown symbols such as ** or ##.\n"
-"Keep answers concise but sufficiently explained.\n"
-    
+    "FORMATTING:\n"
+    "Use clean, readable Telegram-compatible HTML when formatting is needed.\n"
+    "STRICT RULE: NEVER output LaTeX code, NEVER use dollar signs ($), NEVER use \\frac, \\lambda, etc.\n"
+    "Write math in plain text using Unicode. Example: instead of $\\lambda = \\frac{h}{mv}$, write λ = h / (mv).\n"
+    "Do not output Markdown symbols such as ** or ##.\n"
+    "Keep answers concise but sufficiently explained.\n"
+    "Do not add unnecessary introductions or conclusions like 'Here are the solutions'. Start directly."
+)
+
 HELP_TEXT = (
     "✨ <b>RANKVERSE AI | COMMAND CENTER</b>\n"
     "━━━━━━━━━━━━━━━━━━\n\n"
