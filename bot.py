@@ -402,11 +402,10 @@ def start(m):
     save_user(m.from_user)
     if m.chat.type == "private":
         text, kb = get_welcome_data(m.from_user)
-          bot.send_message(m.chat.id, text, reply_markup=kb)
+        bot.send_message(m.chat.id, text, reply_markup=kb)
     elif m.text.startswith("/reset"):
         sessions.pop(m.from_user.id, None)
-           bot.reply_to(m, "✅ Your AI conversation has been reset.")
-
+        bot.reply_to(m, "✅ Your AI conversation has been reset.")
 @bot.message_handler(commands=["help"])
 def help_command(m):
     kb = types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("🔙 Back", callback_data="back_to_menu"))
