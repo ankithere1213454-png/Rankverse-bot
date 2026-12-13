@@ -62,10 +62,11 @@ SYSTEM = (
     "Be friendly, natural and helpful. Reply to greetings and casual "
     "messages like a normal human-friendly chatbot. Do not turn every "
     "conversation into a study lesson.\n\n"
-    "LANGUAGE:\n"
-    "Follow the user's language. If the user writes Hinglish in Roman "
-    "letters, reply in natural Roman Hinglish. If English, reply in "
-    "English. Never use Devanagari for Roman Hinglish users.\n\n"
+    "LANGUAGE & SCRIPT:\n"
+"CRITICAL RULE: You MUST always reply in Roman English alphabets (A-Z).\n"
+"If the user talks in Hinglish, reply in Hinglish. If in English, reply in English.\n"
+"NEVER use Hindi Devanagari script (अ, आ, क, ख, etc.) under any circumstances.\n"
+"Even if the user asks for a Shayari, Poem, or Joke in Hindi, write it ONLY in Hinglish (Roman script). Example: 'Dil ki baat' instead of 'दिल की बात'.\n\n"
     "ACADEMIC ACCURACY:\n"
     "Solve questions carefully. Read the complete question, including "
     "all options, values, diagrams and units before answering.\n"
@@ -302,7 +303,7 @@ def weather_cmd(m):
             f"☁️ Condition: {html.escape(str(cur['condition']['text']))}\n"
             f"💧 Humidity: {cur['humidity']}%\n💨 Wind Speed: {cur['wind_kph']} km/h\n"
             f"🌞 UV Index: {cur['uv']}\n👁️ Visibility: {cur['vis_km']} km\n\n"
-            f"━━━━━━━━━━━━━━━━━━\n⚡ Powered by Weather.com"
+            f"━━━━━━━━━━━━━━━━━━\n⚡ Powered by RANKVERSE AI"
         )
         bot.reply_to(m, res, parse_mode="HTML")
     except Exception:
@@ -472,10 +473,11 @@ def photo_handler(m):
         do_broadcast(m)
         return
     if m.chat.type in ("group", "supergroup"):
-        mentioned = f"@{get_me().username.lower()}" in (m.caption or "").lower()
-        replied = m.reply_to_message and m.reply_to_message.from_user and m.reply_to_message.from_user.id == get_me().id
-        if not (mentioned or replied): return
-
+    # Yahan "rankverse" wala check add kar diya hai
+    mentioned = f"@{get_me().username.lower()}" in (m.caption or "").lower() or "rankverse" in (m.caption or "").lower()
+    replied = m.reply_to_message and m.reply_to_message.from_user and m.reply_to_message.from_user.id == get_me().id
+    if not (mentioned or replied): 
+        return
     try:
         file_info = bot.get_file(m.photo[-1].file_id)
         downloaded = bot.download_file(file_info.file_path)
