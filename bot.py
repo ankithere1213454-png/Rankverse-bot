@@ -25,7 +25,7 @@ OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
 WEATHER_API_KEY = os.getenv("WEATHER_API_KEY", "").strip()
 
 MODEL = os.getenv("MODEL", "openai/gpt-oss-20b").strip()
-VISION_MODEL = "meta-llama/llama-3.2-11b-vision-instruct:free"
+VISION_MODEL = "nvidia/nemotron-3.5-super-vl:free"
 
 GROUP_LINK = "https://t.me/rankverse_sectiongc"
 DB_FILE = "rankverse_v2.db"
