@@ -501,6 +501,7 @@ if image_b64:
     return f"⚠️ Vision API Error ({response.status_code}). Check OpenRouter Key."
 
 return f"⚠️ AI API Error ({response.status_code})."
+
 # ==========================================
 # SEND AI ANSWER
 # ==========================================
