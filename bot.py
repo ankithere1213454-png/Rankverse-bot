@@ -401,7 +401,6 @@ def groq_ai(
     image_b64=None,
     system_prompt=SYSTEM
 ):
-
     url = "https://api.groq.com/openai/v1/chat/completions"
 
     headers = {
@@ -423,62 +422,66 @@ def groq_ai(
     if history:
         messages.extend(history)
 
-if image_b64:
+    if image_b64:
 
-    prompt = (
-        "Analyze the uploaded image carefully. "
-        "Read all visible questions and options. "
-        "Solve each readable question independently. "
-        "Give the correct option and a short explanation. "
-        "Do not invent unreadable text or missing options. "
-        "If a question is ambiguous, clearly identify it. "
-        "Never include internal deliberations or repeated analysis.\n\n"
-        + prompt
-    )
+        prompt = (
+            "Analyze the uploaded image carefully. "
+            "Read all visible questions and options. "
+            "Solve each readable question independently. "
+            "Give the correct option and a short explanation. "
+            "Do not invent unreadable text or missing options. "
+            "If a question is ambiguous, clearly identify it. "
+            "Never include internal deliberations or repeated analysis.\n\n"
+            + prompt
+        )
 
-    messages.append({
-        "role": "user",
-        "content": [
-            {
-                "type": "text",
-                "text": prompt
-            },
-            {
-                "type": "image_url",
-                "image_url": {
-                    "url": f"data:image/jpeg;base64,{image_b64}"
+        messages.append({
+            "role": "user",
+            "content": [
+                {
+                    "type": "text",
+                    "text": prompt
+                },
+                {
+                    "type": "image_url",
+                    "image_url": {
+                        "url": f"data:image/jpeg;base64,{image_b64}"
+                    }
                 }
-            }
-        ]
-    })
+            ]
+        })
 
+    else:
 
-payload = {
-    "model": current_model,
-    "messages": messages,
-    "temperature": 0.1,
-    "max_tokens": 800
-}
+        messages.append({
+            "role": "user",
+            "content": prompt
+        })
 
-try:
-    response = HTTP_SESSION.post(
-        url,
-        json=payload,
-        headers=headers,
-        timeout=35
-    )
+    payload = {
+        "model": current_model,
+        "messages": messages,
+        "temperature": 0.1,
+        "max_tokens": 800
+    }
 
-    if response.status_code == 200:
-        answer = response.json()["choices"][0]["message"]["content"]
-        return clean_markdown(answer.strip())
+    try:
+        response = HTTP_SESSION.post(
+            url,
+            json=payload,
+            headers=headers,
+            timeout=35
+        )
 
-    logging.error(
-        "Groq API Error %s: %s",
-        response.status_code,
-        response.text[:500]
-    )
+        if response.status_code == 200:
+            answer = response.json()["choices"][0]["message"]["content"]
+            return clean_markdown(answer.strip())
 
-
+        logging.error(
+            "Groq API Error %s: %s",
+            response.status_code,
+            response.text[:500]
+        )
 
         if response.status_code == 429:
             return "⚠️ AI is busy. Please try again later."
@@ -486,9 +489,7 @@ try:
         return f"⚠️ AI API Error ({response.status_code})."
 
     except Exception:
-
         logging.exception("Groq connection error")
-
         return "⚠️ Network issue. Please try again."
 
 # ==========================================
