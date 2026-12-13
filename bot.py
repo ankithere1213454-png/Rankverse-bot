@@ -488,19 +488,21 @@ else:
             answer = response.json()["choices"][0]["message"]["content"]
             return clean_markdown(answer.strip())
 
-        logging.error(
-            "Groq API Error %s: %s",
-            response.status_code,
-            response.text[:500]
-        )
+            logging.error(
+        "AI API Error %s: %s",
+        response.status_code,
+        response.text[:500]
+    )
 
-        if response.status_code == 429:
-    return "⚠️ AI is busy. Please try again later."
-    
-if image_b64:
-    return f"⚠️ Vision API Error ({response.status_code}). Check OpenRouter Key."
+    if response.status_code == 429:
+        return "⚠️ AI is busy. Please try again later."
+        
+    if image_b64:
+        return f"⚠️ Vision API Error ({response.status_code}). Check OpenRouter Key."
 
-return f"⚠️ AI API Error ({response.status_code})."
+    return f"⚠️ AI API Error ({response.status_code})."
+
+except Exception:
 
 # ==========================================
 # SEND AI ANSWER
