@@ -399,7 +399,7 @@ def callbacks(call):
 @bot.message_handler(commands=["start", "reset"])
 def start(m):
     waiting.pop(m.from_user.id, None)
-       save_user(m.from_user)
+    save_user(m.from_user)
     if m.chat.type == "private":
         text, kb = get_welcome_data(m.from_user)
           bot.send_message(m.chat.id, text, reply_markup=kb)
