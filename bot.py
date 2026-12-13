@@ -25,6 +25,7 @@ load_dotenv()
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
 WEATHER_API_KEY = os.getenv("WEATHER_API_KEY", "").strip()
 
 MODEL = os.getenv(
@@ -32,7 +33,7 @@ MODEL = os.getenv(
     "openai/gpt-oss-20b"
 ).strip()
 
-VISION_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct"
+VISION_MODEL = "meta-llama/llama-3.2-11b-vision-instruct:free"
 
 GROUP_LINK = "https://t.me/rankverse_sectiongc"
 
@@ -156,12 +157,12 @@ SYSTEM = (
     "Final Answer:\n\n"
 
     "FORMATTING:\n"
-    "Use clean, readable Telegram-compatible HTML when formatting is needed.\n"
-    "STRICT RULE: NEVER output LaTeX code, NEVER use dollar signs ($), NEVER use \\frac, \\lambda, etc.\n"
-    "Write math in plain text using Unicode. Example: instead of $\\lambda = \\frac{h}{mv}$, write λ = h / (mv).\n"
-    "Do not output Markdown symbols such as ** or ##.\n"
-    "Keep answers concise but sufficiently explained.\n"
-    "Do not add unnecessary introductions or conclusions like 'Here are the solutions'. Start directly."
+"Use clean, readable Telegram-compatible HTML when formatting is needed.\n"
+"STRICT RULE: NEVER output LaTeX code, NEVER use dollar signs ($), NEVER use \\frac, \\lambda, etc.\n"
+"Write math in plain text using Unicode. Example: instead of $\\lambda = \\frac{h}{mv}$, write λ = h / (mv).\n"
+"Do not output Markdown symbols such as ** or ##.\n"
+"Keep answers concise but sufficiently explained.\n"
+"Do not add unnecessary introductions or conclusions like 'Here are the solutions'. Start directly."
 )
 
 HELP_TEXT = (
@@ -367,19 +368,32 @@ def save_chat(chat):
 # ==========================================
 
 def clean_markdown(text):
-
-    text = re.sub(
-        r"\*\*(.*?)\*\*",
-        r"<b>\1</b>",
-        text
-    )
-
-    text = re.sub(
-        r"(?<!\*)\*([^*\n]+)\*(?!\*)",
-        r"<i>\1</i>",
-        text
-    )
-
+    text = re.sub(r"\*\*(.*?)\*\*", r"<b>\1</b>", text)
+    text = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"<i>\1</i>", text)
+    replacements = {
+        r'\\lambda': 'λ', r'\\alpha': 'α', r'\\beta': 'β', r'\\gamma': 'γ', 
+        r'\\delta': 'δ', r'\\Delta': 'Δ', r'\\pi': 'π', r'\\mu': 'μ', 
+        r'\\theta': 'θ', r'\\times': '×', r'\\rightarrow': '→', r'\\to': '→', 
+        r'\\implies': '⇒', r'\\approx': '≈', r'\\ge': '≥', r'\\le': '≤', 
+        r'\\neq': '≠', r'\\infty': '∞', r'\\cdot': '·', r'\\circ': '°', r'\\pm': '±'
+    }
+    for k, v in replacements.items():
+        text = re.sub(k, v, text)
+    text = re.sub(r'\^2', '²', text)
+    text = re.sub(r'\^3', '³', text)
+    text = re.sub(r'\^0', '⁰', text)
+    text = re.sub(r'\^1', '¹', text)
+    text = re.sub(r'_0', '₀', text)
+    text = re.sub(r'_1', '₁', text)
+    text = re.sub(r'_2', '₂', text)
+    text = re.sub(r'\\frac\{([^}]+)\}\{([^}]+)\}', r'(\1)/(\2)', text)
+    text = re.sub(r'\\sqrt\{([^}]+)\}', r'√(\1)', text)
+    text = re.sub(r'\\sqrt', '√', text)
+    text = re.sub(r'\\text\{([^}]+)\}', r'\1', text)
+    text = re.sub(r'\\mathbf\{([^}]+)\}', r'\1', text)
+    text = re.sub(r'\\mathrm\{([^}]+)\}', r'\1', text)
+    text = re.sub(r'\\([a-zA-Z]+)', r'\1', text)
+    text = text.replace('$', '')
     return text
 def strip_html(text):
 
@@ -393,22 +407,20 @@ def strip_html(text):
 # GROQ AI ENGINE
 # ==========================================
 
-def groq_ai(
-    prompt,
-    history=None,
-    image_b64=None,
-    system_prompt=SYSTEM
-):
+if image_b64:
+    url = "https://openrouter.ai/api/v1/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+        "Content-Type": "application/json"
+    }
+    current_model = VISION_MODEL
+else:
     url = "https://api.groq.com/openai/v1/chat/completions"
-
     headers = {
         "Authorization": f"Bearer {GROQ_API_KEY}",
         "Content-Type": "application/json"
     }
-
-    current_model = (
-        VISION_MODEL if image_b64 else MODEL
-    )
+    current_model = MODEL
 
     messages = [
         {
@@ -483,14 +495,12 @@ def groq_ai(
         )
 
         if response.status_code == 429:
-            return "⚠️ AI is busy. Please try again later."
+    return "⚠️ AI is busy. Please try again later."
+    
+if image_b64:
+    return f"⚠️ Vision API Error ({response.status_code}). Check OpenRouter Key."
 
-        return f"⚠️ AI API Error ({response.status_code})."
-
-    except Exception:
-        logging.exception("Groq connection error")
-        return "⚠️ Network issue. Please try again."
-
+return f"⚠️ AI API Error ({response.status_code})."
 # ==========================================
 # SEND AI ANSWER
 # ==========================================
@@ -1292,14 +1302,13 @@ def text_handler(m):
         waiting.get(m.from_user.id) == "broadcast"
         and is_owner(m.from_user)
     ):
-
         waiting.pop(m.from_user.id)
-
         do_broadcast(m)
-
         return
 
-    # Yahan se Group ka check shuru hota hai
+    # ==========================================
+    # GROUP CHAT LOGIC
+    # ==========================================
     if m.chat.type in ("group", "supergroup"):
 
         save_chat(m.chat)
@@ -1334,13 +1343,11 @@ def text_handler(m):
             None
         )
         
-        # YEH RETURN GROUP KE ANDAR HAI, ISLIYE 8 SPACES (2 TABS) PAR HAI
-        return                              
+        return  # <--- Ye return zaroori hai taaki group ka message private chat mein na jaye
 
     # ==========================================
-    # PRIVATE CHAT HANDLER (Group se bahar)
+    # PRIVATE CHAT LOGIC
     # ==========================================
-    
     save_user(m.from_user)
 
     bot.send_chat_action(
@@ -1353,36 +1360,10 @@ def text_handler(m):
         m.message_id,
         m.text,
         m.from_user.id
-        )
+    )
+
 # ==========================================
 # MAIN
 # ==========================================
 
 def main():
-
-    init_db()
-
-    try:
-
-        bot.remove_webhook()
-
-    except Exception:
-
-        logging.exception("Webhook removal warning")
-
-    keep_alive()
-
-    logging.info(
-        "⚡ RANKVERSE AI STARTED SUCCESSFULLY"
-    )
-
-    bot.infinity_polling(
-        skip_pending=True,
-        timeout=30,
-        long_polling_timeout=25
-    )
-
-if __name__ == "__main__":
-
-    main()
-        
