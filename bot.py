@@ -97,12 +97,12 @@ SYSTEM = (
     "Calculation:\n"
     "Final Answer:\n\n"
     "FORMATTING:\n"
-    "Use clean, readable Telegram-compatible HTML when formatting is needed.\n"
-    "STRICT RULE: NEVER output LaTeX code, NEVER use dollar signs ($), NEVER use \\frac, \\lambda, etc.\n"
-    "Write math in plain text using Unicode. Example: instead of $\\lambda = \\frac{h}{mv}$, write λ = h / (mv).\n"
-    "Do not output Markdown symbols such as ** or ##.\n"
-    "Keep answers concise but sufficiently explained.\n"
-    "Do not add unnecessary introductions or conclusions like 'Here are the solutions'. Start directly."
+"Use clean, readable Telegram-compatible HTML when formatting is needed.\n"
+"STRICT RULE: NEVER output LaTeX code, NEVER use dollar signs ($), NEVER use \\( or \\), NEVER use \\frac, \\lambda, etc.\n"
+"Write math in plain text using Unicode. Example: instead of \\(+Q = 5.0 \\times 10^{-6}\\,C\\), write +Q = 5.0 × 10⁻⁶ C.\n"
+"Do not output Markdown symbols such as ** or ##.\n"
+"Keep answers concise but sufficiently explained.\n"
+"Do not add unnecessary introductions or conclusions like 'Here are the solutions'. Start directly."
 )
 HELP_TEXT = (
     "✨ <b>RANKVERSE AI | COMMAND CENTER</b>\n"
@@ -169,9 +169,33 @@ def save_chat(chat):
             db_conn.commit()
     except Exception: pass
 def clean_markdown(text):
-    text = re.sub(r"\*\*(.*?)\*\*", r"<b>\1</b>", text)
-    text = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"<i>\1</i>", text)
+    # 1. Remove LaTeX math delimiters (\(, \), \[, \])
+    text = text.replace(r'\(', '').replace(r'\)', '')
+    text = text.replace(r'\[', '').replace(r'\]', '')
+    text = text.replace('$', '')
 
+    # 2. Remove LaTeX spacing commands
+    text = text.replace(r'\,', ' ').replace(r'\;', ' ').replace(r'\!', '')
+
+    # 3. Smart Superscripts (e.g., ^{-6} -> ⁻⁶)
+    def repl_sup(m):
+        chars = m.group(1)
+        sup_map = str.maketrans("0123456789-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁻")
+        return chars.translate(sup_map)
+    
+    text = re.sub(r'\^\{([^}]+)\}', repl_sup, text)
+    text = re.sub(r'\^(-?[0-9]+)', repl_sup, text)
+
+    # 4. Smart Subscripts (e.g., _{net} -> ₙₑₜ or _1 -> ₁)
+    def repl_sub(m):
+        chars = m.group(1)
+        sub_map = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")
+        return chars.translate(sub_map)
+        
+    text = re.sub(r'_\{([0-9]+)\}', repl_sub, text)
+    text = re.sub(r'_([0-9]+)', repl_sub, text)
+
+    # 5. Fix Greek letters and symbols
     replacements = {
         r'\\lambda': 'λ', r'\\alpha': 'α', r'\\beta': 'β', r'\\gamma': 'γ', 
         r'\\delta': 'δ', r'\\Delta': 'Δ', r'\\pi': 'π', r'\\mu': 'μ', 
@@ -181,25 +205,20 @@ def clean_markdown(text):
     }
     for k, v in replacements.items():
         text = re.sub(k, v, text)
-        
-    text = re.sub(r'\^2', '²', text)
-    text = re.sub(r'\^3', '³', text)
-    text = re.sub(r'\^0', '⁰', text)
-    text = re.sub(r'\^1', '¹', text)
-    text = re.sub(r'_0', '₀', text)
-    text = re.sub(r'_1', '₁', text)
-    text = re.sub(r'_2', '₂', text)
-    
-    text = re.sub(r'\\frac\{([^}]+)\}\{([^}]+)\}', r'(\1)/(\2)', text)
+
+    # 6. Fractions and Square Roots
+    text = re.sub(r'\\frac\{([^}]+)\}\{([^}]+)\}', r'\1 / \2', text)
     text = re.sub(r'\\sqrt\{([^}]+)\}', r'√(\1)', text)
     text = re.sub(r'\\sqrt', '√', text)
-    text = re.sub(r'\\text\{([^}]+)\}', r'\1', text)
-    text = re.sub(r'\\mathbf\{([^}]+)\}', r'\1', text)
-    text = re.sub(r'\\mathrm\{([^}]+)\}', r'\1', text)
-    text = re.sub(r'\\([a-zA-Z]+)', r'\1', text)
-    text = text.replace('$', '')
-    return text
 
+    # 7. Cleanup remaining backslashes
+    text = re.sub(r'\\([a-zA-Z]+)', r'\1', text)
+
+    # 8. Markdown to HTML
+    text = re.sub(r"\*\*(.*?)\*\*", r"<b>\1</b>", text)
+    text = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"<i>\1</i>", text)
+    
+    return text
 def strip_html(text):
     return re.sub(r"<[^>]+>", "", text)
 def groq_ai(prompt, history=None, image_b64=None, system_prompt=SYSTEM):
