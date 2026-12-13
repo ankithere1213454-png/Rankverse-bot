@@ -408,19 +408,28 @@ def strip_html(text):
 # ==========================================
 
 if image_b64:
-    url = "https://openrouter.ai/api/v1/chat/completions"
-    headers = {
-        "Authorization": f"Bearer {OPENROUTER_API_KEY}",
-        "Content-Type": "application/json"
-    }
-    current_model = VISION_MODEL
-else:
-    url = "https://api.groq.com/openai/v1/chat/completions"
-    headers = {
-        "Authorization": f"Bearer {GROQ_API_KEY}",
-        "Content-Type": "application/json"
-    }
-    current_model = MODEL
+def groq_ai(
+    prompt,
+    history=None,
+    image_b64=None,
+    system_prompt=SYSTEM
+):
+    # Agar photo hai toh OpenRouter use karo
+    if image_b64:
+        url = "https://openrouter.ai/api/v1/chat/completions"
+        headers = {
+            "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+            "Content-Type": "application/json"
+        }
+        current_model = VISION_MODEL
+    # Agar sirf text hai toh Groq use karo
+    else:
+        url = "https://api.groq.com/openai/v1/chat/completions"
+        headers = {
+            "Authorization": f"Bearer {GROQ_API_KEY}",
+            "Content-Type": "application/json"
+        }
+        current_model = MODEL
 
     messages = [
         {
@@ -433,19 +442,17 @@ else:
         messages.extend(history)
 
     if image_b64:
-
         prompt = (
-    "Analyze the uploaded image carefully. "
-    "Read all visible questions and options. "
-    "Solve each readable question independently. "
-    "Give the correct option and a short explanation. "
-    "Do not invent unreadable text or missing options. "
-    "If a question is ambiguous, clearly identify it. "
-    "Never include internal deliberations or repeated analysis. "
-    "Start directly with the answer. Do NOT say 'Hello', 'Here are the solutions', or 'I have analyzed the image'.\n\n"
-    + prompt
+            "Analyze the uploaded image carefully. "
+            "Read all visible questions and options. "
+            "Solve each readable question independently. "
+            "Give the correct option and a short explanation. "
+            "Do not invent unreadable text or missing options. "
+            "If a question is ambiguous, clearly identify it. "
+            "Never include internal deliberations or repeated analysis. "
+            "Start directly with the answer. Do NOT say 'Hello', 'Here are the solutions', or 'I have analyzed the image'.\n\n"
+            + prompt
         )
-
         messages.append({
             "role": "user",
             "content": [
@@ -461,19 +468,17 @@ else:
                 }
             ]
         })
-
     else:
-
         messages.append({
             "role": "user",
             "content": prompt
         })
 
     payload = {
-    "model": current_model,
-    "messages": messages,
-    "temperature": 0.1,
-    "max_tokens": 4000
+        "model": current_model,
+        "messages": messages,
+        "temperature": 0.1,
+        "max_tokens": 4000 
     }
 
     try:
@@ -481,28 +486,30 @@ else:
             url,
             json=payload,
             headers=headers,
-            timeout=35
+            timeout=45
         )
 
         if response.status_code == 200:
             answer = response.json()["choices"][0]["message"]["content"]
             return clean_markdown(answer.strip())
 
-            logging.error(
-        "AI API Error %s: %s",
-        response.status_code,
-        response.text[:500]
-    )
+        logging.error(
+            "AI API Error %s: %s",
+            response.status_code,
+            response.text[:500]
+        )
 
-    if response.status_code == 429:
-        return "⚠️ AI is busy. Please try again later."
-        
-    if image_b64:
-        return f"⚠️ Vision API Error ({response.status_code}). Check OpenRouter Key."
+        if response.status_code == 429:
+            return "⚠️ AI is busy. Please try again later."
+            
+        if image_b64:
+            return f"⚠️ Vision API Error ({response.status_code}). Check OpenRouter Key."
 
-    return f"⚠️ AI API Error ({response.status_code})."
+        return f"⚠️ AI API Error ({response.status_code})."
 
-except Exception:
+    except Exception:
+        logging.exception("AI connection error")
+        return "⚠️ Network issue. Please try again."
 
 # ==========================================
 # SEND AI ANSWER
