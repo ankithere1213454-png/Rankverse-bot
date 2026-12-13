@@ -168,7 +168,7 @@ def save_chat(chat):
             db_conn.execute("INSERT INTO chats (chat_id, title, chat_type, added_at) VALUES (?, ?, ?, ?) ON CONFLICT(chat_id) DO UPDATE SET title=excluded.title, chat_type=excluded.chat_type", (chat.id, getattr(chat, "title", "") or "", chat.type, int(time.time())))
             db_conn.commit()
     except Exception: pass
-        def clean_markdown(text):
+def clean_markdown(text):
     text = re.sub(r"\*\*(.*?)\*\*", r"<b>\1</b>", text)
     text = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"<i>\1</i>", text)
 
