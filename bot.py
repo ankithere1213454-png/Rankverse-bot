@@ -473,17 +473,18 @@ def photo_handler(m):
         do_broadcast(m)
         return
     if m.chat.type in ("group", "supergroup"):
-    # Yahan "rankverse" wala check add kar diya hai
-    mentioned = f"@{get_me().username.lower()}" in (m.caption or "").lower() or "rankverse" in (m.caption or "").lower()
-    replied = m.reply_to_message and m.reply_to_message.from_user and m.reply_to_message.from_user.id == get_me().id
-    if not (mentioned or replied): 
-        return
+        mentioned = f"@{get_me().username.lower()}" in (m.caption or "").lower() or "rankverse" in (m.caption or "").lower()
+        replied = m.reply_to_message and m.reply_to_message.from_user and m.reply_to_message.from_user.id == get_me().id
+        if not (mentioned or replied): 
+            return
+
     try:
         file_info = bot.get_file(m.photo[-1].file_id)
         downloaded = bot.download_file(file_info.file_path)
         image_b64 = base64.b64encode(downloaded).decode("utf-8")
         send_answer(m.chat.id, m.message_id, m.caption or "Explain this image.", m.from_user.id, image_b64=image_b64)
-    except Exception: bot.reply_to(m, "⚠️ Image processing failed.")
+    except Exception: 
+        bot.reply_to(m, "⚠️ Image processing failed.")
 
 @bot.message_handler(content_types=["text"])
 def text_handler(m):
