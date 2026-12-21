@@ -912,7 +912,7 @@ def quiz_cmd(m):
             time.sleep(0.4)
         except Exception as e:
             log.warning("send_poll failed: %s", e)
-            @bot.message_handler(commands=["weather"])
+@bot.message_handler(commands=["weather"])
 @fj_gate
 def weather_cmd(m):
     city = m.text.partition(" ")[2].strip()
