@@ -1039,7 +1039,8 @@ def reminders_cmd(m):
     now = int(time.time())
     lines = [f"• {html.escape(t[:60])} - {max(1, (d - now) // 60)} min baad" for t, d in rows]
     bot.reply_to(m, "⏰ <b>Pending Reminders</b>\n\n" + "\n".join(lines))
-    @bot.message_handler(content_types=["document"])
+    
+@bot.message_handler(content_types=["document"])
 @fj_gate
 def pdf_handler(m):
     save_user(m.from_user)
