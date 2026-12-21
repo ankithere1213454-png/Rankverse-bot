@@ -329,8 +329,9 @@ def get_welcome_data(user):
     kb.add(types.InlineKeyboardButton("💬 Join Community", url=GROUP_LINK))
     kb.add(types.InlineKeyboardButton("➕ Add to Group", url=f"https://t.me/{get_me().username}?startgroup=true"))
     if is_owner(user):
-        kb.add(types.InlineKeyboardButton("📢 Owner Announcement", callback_data="bc_prompt"))
-    return text, kb_SUP_PAIRS = dict(zip("0123456789+-=()nixyabcdefghjklmoprstuvwzT", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱˣʸᵃᵇᶜᵈᵉᶠᵍʰʲᵏˡᵐᵒᵖʳˢᵗᵘᵛʷᶻᵀ"))
+            return text, kb
+
+_SUP_PAIRS = dict(zip("0123456789+-=()nixyabcdefghjklmoprstuvwzT", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱˣʸᵃᵇᶜᵈᵉᶠᵍʰʲᵏˡᵐᵒᵖʳˢᵗᵘᵛʷᶻᵀ"))
 SUP = str.maketrans(_SUP_PAIRS)
 SUP_OK = set(_SUP_PAIRS)
 SUB = str.maketrans("0123456789+-=()aehijklmnoprstuvx", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ")
