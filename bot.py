@@ -153,9 +153,22 @@ def show_force_join(chat_id, missing):
 def must_join_first(m, force_refresh=False):
     if not FORCE_JOIN_ENABLED:
         return False
+
+    # 👇 Group / Supergroup me Force Join bilkul nahi
+    if m.chat.type != "private":
+        return False
+
     user = m.from_user
     if not user or is_owner(user):
         return False
+
+    # Private chat me hamesha fresh check karo
+    missing = get_missing_channels(user.id, force_refresh=True)
+    if not missing:
+        return False
+
+    show_force_join(m.chat.id, missing)
+    return True
 
     if m.chat.type in ("group", "supergroup"):
         text = m.text or m.caption or ""
