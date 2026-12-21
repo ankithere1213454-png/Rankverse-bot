@@ -25,11 +25,8 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
 WEATHER_API_KEY = os.getenv("WEATHER_API_KEY", "").strip()
 
-
 MODEL = os.getenv("MODEL", "openai/gpt-oss-120b").strip()
-
 FALLBACK_MODEL = os.getenv("FALLBACK_MODEL", "llama-3.3-70b-versatile").strip()
-
 VISION_MODEL = os.getenv("VISION_MODEL", "nvidia/nemotron-3.5-super-vl:free").strip()
 VISION_FALLBACK = os.getenv("VISION_FALLBACK", "meta-llama/llama-4-scout-17b-16e-instruct").strip()
 
@@ -67,8 +64,10 @@ def keep_alive():
         target=lambda: app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8080)), use_reloader=False),
         daemon=True,
     ).start()
-    # ═══════════════════════════════════════════════════════════════
-# FORCE JOIN  (new)
+
+
+# ═══════════════════════════════════════════════════════════════
+# FORCE JOIN CONFIG & FUNCTIONS
 # ═══════════════════════════════════════════════════════════════
 FORCE_JOIN_ENABLED = os.getenv("FORCE_JOIN", "true").strip().lower() == "true"
 
@@ -93,7 +92,7 @@ FORCE_CHANNELS = [
 _membership_cache = {}
 _group_fj_cache = {}
 GROUP_FJ_INTERVAL = 3600
-CACHE_TTL = 20
+CACHE_TTL = 15
 
 
 def get_missing_channels(user_id, force_refresh=False):
@@ -110,10 +109,14 @@ def get_missing_channels(user_id, force_refresh=False):
             continue
         try:
             member = bot.get_chat_member(cid, user_id)
-            if member.status in ("left", "kicked"):
+            status = getattr(member, "status", "")
+            is_member = status in ("creator", "administrator", "member")
+            if status == "restricted":
+                is_member = bool(getattr(member, "is_member", False))
+            if not is_member:
                 missing.append(ch)
         except Exception as e:
-            log.debug("fj verify error %s: %s", cid, e)
+            log.warning("FJ verify error %s (%s): %s", ch["label"], cid, e)
 
     _membership_cache[user_id] = (now, missing)
     if len(_membership_cache) > 5000:
@@ -147,7 +150,7 @@ def show_force_join(chat_id, missing):
         log.warning("fj send failed: %s", e)
 
 
-def must_join_first(m):
+def must_join_first(m, force_refresh=False):
     if not FORCE_JOIN_ENABLED:
         return False
     user = m.from_user
@@ -157,7 +160,7 @@ def must_join_first(m):
     if m.chat.type in ("group", "supergroup"):
         text = m.text or m.caption or ""
         bot_me_obj = get_me()
-        mentioned = bool(bot_me_obj) and f"@{bot_me_obj.username.lower()}" in text.lower()
+        mentioned = bool(bot_me_obj and getattr(bot_me_obj, "username", None)) and f"@{bot_me_obj.username.lower()}" in text.lower()
         replied = (
             m.reply_to_message
             and m.reply_to_message.from_user
@@ -168,11 +171,8 @@ def must_join_first(m):
         if not (mentioned or replied or is_cmd):
             return False
 
-    if m.chat.type == "private":
-        missing = get_missing_channels(user.id, force_refresh=True)
-    else:
-        missing = get_missing_channels(user.id)
-
+    refresh = force_refresh or (m.chat.type == "private")
+    missing = get_missing_channels(user.id, force_refresh=refresh)
     if not missing:
         return False
 
@@ -193,8 +193,10 @@ def fj_gate(handler):
             return
         return handler(m)
     return wrapped
+
+
 # ═══════════════════════════════════════════════════════════════
-# END FORCE JOIN
+# SYSTEM PROMPTS
 # ═══════════════════════════════════════════════════════════════
 SYSTEM = r"""You are RANKVERSE AI, a friendly and highly accurate AI tutor for school and exam students (Boards, JEE, NEET) and also a normal conversational assistant.
 
@@ -307,7 +309,10 @@ sessions_lock = threading.Lock()
 def get_me():
     global bot_me
     if bot_me is None:
-        bot_me = bot.get_me()
+        try:
+            bot_me = bot.get_me()
+        except Exception as e:
+            log.warning("get_me failed: %s", e)
     return bot_me
 
 
@@ -327,10 +332,21 @@ def get_welcome_data(user):
     kb = types.InlineKeyboardMarkup()
     kb.add(types.InlineKeyboardButton("📘 Help & Features", callback_data="help_menu"))
     kb.add(types.InlineKeyboardButton("💬 Join Community", url=GROUP_LINK))
-    kb.add(types.InlineKeyboardButton("➕ Add to Group", url=f"https://t.me/{get_me().username}?startgroup=true"))
+    try:
+        me = get_me()
+        username = getattr(me, "username", None) if me else None
+        if username:
+            kb.add(types.InlineKeyboardButton("➕ Add to Group", url=f"https://t.me/{username}?startgroup=true"))
+    except Exception as e:
+        log.warning("get_me failed in welcome: %s", e)
     if is_owner(user):
-            return text, kb
+        kb.add(types.InlineKeyboardButton("📢 Owner Announcement", callback_data="bc_prompt"))
+    return text, kb
 
+
+# ═══════════════════════════════════════════════════════════════
+# MATH / HTML CLEANUP
+# ═══════════════════════════════════════════════════════════════
 _SUP_PAIRS = dict(zip("0123456789+-=()nixyabcdefghjklmoprstuvwzT", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱˣʸᵃᵇᶜᵈᵉᶠᵍʰʲᵏˡᵐᵒᵖʳˢᵗᵘᵛʷᶻᵀ"))
 SUP = str.maketrans(_SUP_PAIRS)
 SUP_OK = set(_SUP_PAIRS)
@@ -382,9 +398,7 @@ def _sup_sub(text):
 
     text = re.sub(r"\^\{([^{}]*)\}", sup_braced, text)
     text = re.sub(r"_\{([^{}]*)\}", sub_braced, text)
-
     text = re.sub(r"\^(-?[0-9]+|[nxyi])", lambda m: _script(m.group(1), True) or m.group(0), text)
-
     text = re.sub(r"(?<=[A-Za-z\)\]])_([0-9]+)", lambda m: _script(m.group(1), False) or m.group(0), text)
     return text
 
@@ -414,11 +428,9 @@ def _accents(text):
 
 
 def latex_to_unicode(text):
-
     text = re.sub(r"\$\$(.+?)\$\$", r"\1", text, flags=re.S)
     text = re.sub(r"\$([^$\n]+)\$", lambda m: m.group(1) if re.search(r"[\\^_=]", m.group(1)) else m.group(0), text)
     text = re.sub(r"\\[\(\)\[\]]", "", text)
-
     text = re.sub(r"\\(?:begin|end)\s*\{[^{}]*\}", "", text)
     text = re.sub(r"\\(?:text|mathrm|mathbf|textbf|mathit|boldsymbol|operatorname|boxed|mbox|bm)\s*\{([^{}]*)\}", r"\1", text)
     text = re.sub(r"\\(?:text|mathrm|mathbf|textbf|mathit|boldsymbol|operatorname|boxed|mbox|bm)\s*\{([^{}]*)\}", r"\1", text)
@@ -450,21 +462,15 @@ def markdown_to_html(text):
 
     text = re.sub(r"```[a-zA-Z0-9]*\n?(.*?)```", stash_block, text, flags=re.S)
     text = re.sub(r"`([^`\n]+)`", stash_inline, text)
-
     text = html.escape(text, quote=False)
-
     text = re.sub(r"&lt;(/?)(" + "|".join(ALLOWED_TAGS) + r")&gt;", r"<\1\2>", text)
-
-
     text = re.sub(r"^\s*\|[\s:\-|]+\|\s*$\n?", "", text, flags=re.M)
     text = re.sub(r"^\s*\|(.+)\|\s*$", lambda m: " | ".join(c.strip() for c in m.group(1).split("|")), text, flags=re.M)
-
     text = re.sub(r"^\s{0,3}#{1,6}\s*(.+?)\s*#*\s*$", r"<b>\1</b>", text, flags=re.M)
     text = re.sub(r"^\s*[-*+]\s+", "• ", text, flags=re.M)
     text = re.sub(r"^\s*(?:-{3,}|\*{3,}|_{3,})\s*$\n?", "", text, flags=re.M)
     text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text, flags=re.S)
     text = re.sub(r"(?<![\w*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![\w*])", r"<i>\1</i>", text)
-
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
     for i, b in enumerate(blocks):
         text = text.replace(f"\x00{i}\x00", b)
@@ -473,7 +479,6 @@ def markdown_to_html(text):
 
 def clean_markdown(text):
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.S | re.I)
-
     text = latex_to_unicode(text)
     return markdown_to_html(text)
 
@@ -522,11 +527,11 @@ def safe_send(chat_id, text, reply_to=None, reply_markup=None):
         send_chunk(chat_id, chunk, reply_to if i == 0 else None, reply_markup if last else None)
         if not last:
             time.sleep(0.3)
-            db_lock = threading.Lock()
-db_conn = sqlite3.connect(DB_FILE, check_same_thread=False, timeout=15)
-db_conn.execute("PRAGMA journal_mode=WAL")
 
 
+# ═══════════════════════════════════════════════════════════════
+# DATABASE
+# ═══════════════════════════════════════════════════════════════
 db_lock = threading.Lock()
 db_conn = sqlite3.connect(DB_FILE, check_same_thread=False, timeout=15)
 db_conn.execute("PRAGMA journal_mode=WAL")
@@ -540,7 +545,6 @@ def init_db():
             "CREATE TABLE IF NOT EXISTS reminders(id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER, "
             "user_id INTEGER, user_tag TEXT, task TEXT, due_at INTEGER, sent INTEGER DEFAULT 0)"
         )
-        db_conn.execute("CREATE TABLE IF NOT EXISTS fj_ack(user_id INTEGER PRIMARY KEY, ts INTEGER)")
         db_conn.commit()
 
 
@@ -574,13 +578,15 @@ def save_chat(chat):
         log.warning("save_chat failed: %s", e)
 
 
+# ═══════════════════════════════════════════════════════════════
+# AI API
+# ═══════════════════════════════════════════════════════════════
 IMAGE_INSTRUCTION = (
     "Analyze the uploaded image carefully. Read all visible questions and options. "
     "Solve each readable question independently using the required answer format. "
     "Do not invent unreadable text or missing options. If a question is ambiguous, say exactly what is unclear. "
     "Start directly with the answer. Do NOT say 'Hello', 'Here are the solutions' or 'I have analyzed the image'.\n\n"
 )
-
 
 def _call_api(url, key, model, messages, json_mode=False, max_tokens=4500):
     payload = {"model": model, "messages": messages, "temperature": 0.1}
@@ -722,7 +728,12 @@ def arg_text(m):
     if not text and m.reply_to_message:
         text = (m.reply_to_message.text or m.reply_to_message.caption or "").strip()
     return text
-    LANG_ALIASES = {
+
+
+# ═══════════════════════════════════════════════════════════════
+# TRANSLATOR
+# ═══════════════════════════════════════════════════════════════
+LANG_ALIASES = {
     "hi": "Hindi", "hin": "Hindi", "hindi": "Hindi", "en": "English", "eng": "English", "english": "English",
     "hinglish": "Hinglish (Hindi written in Roman letters)", "ur": "Urdu", "urdu": "Urdu",
     "bn": "Bengali", "bengali": "Bengali", "bangla": "Bengali", "ta": "Tamil", "tamil": "Tamil",
@@ -735,7 +746,6 @@ def arg_text(m):
     "russian": "Russian", "pt": "Portuguese", "portuguese": "Portuguese", "it": "Italian",
     "italian": "Italian", "tr": "Turkish", "turkish": "Turkish", "nepali": "Nepali", "ne": "Nepali",
 }
-
 
 def parse_translation(raw):
     out = {"translation": "", "roman": "", "note": ""}
@@ -788,6 +798,11 @@ def translate_cmd(m):
     if parsed["note"]:
         msg += f"\n\n💡 <i>{html.escape(parsed['note'])}</i>"
     safe_send(m.chat.id, msg, reply_to=m.message_id)
+
+
+# ═══════════════════════════════════════════════════════════════
+# STUDY TOOLS
+# ═══════════════════════════════════════════════════════════════
 STUDY_PROMPTS = {
     "explain": (
         "Explain this topic simply for a student: {t}\n\n"
@@ -825,6 +840,7 @@ STUDY_PROMPTS = {
         "Use the correct format (MCQ or NUMERICAL) and number the steps. Verify the final answer."
     ),
 }
+
 STUDY_USAGE = {
     "explain": "🧠 Usage: <code>/explain Newton's laws</code>",
     "notes": "📝 Usage: <code>/notes Chemical bonding</code>",
@@ -834,7 +850,6 @@ STUDY_USAGE = {
     "compare": "⚖️ Usage: <code>/compare mitosis vs meiosis</code>",
     "steps": "🧮 Usage: <code>/steps A 2 kg block ... </code> (ya kisi question pe reply karo)",
 }
-
 
 def make_study_handler(name):
     def handler(m):
@@ -853,6 +868,9 @@ for _name in STUDY_PROMPTS:
     bot.message_handler(commands=_cmds)(fj_gate(make_study_handler(_name)))
 
 
+# ═══════════════════════════════════════════════════════════════
+# QUIZ
+# ═══════════════════════════════════════════════════════════════
 QUIZ_SYSTEM = (
     "You create accurate multiple-choice questions for students. Reply with ONLY valid JSON of the form "
     '{"questions":[{"q":"question text","options":["A","B","C","D"],"answer":0,"explanation":"one short line"}]}. '
@@ -917,6 +935,11 @@ def quiz_cmd(m):
             time.sleep(0.4)
         except Exception as e:
             log.warning("send_poll failed: %s", e)
+
+
+# ═══════════════════════════════════════════════════════════════
+# WEATHER
+# ═══════════════════════════════════════════════════════════════
 @bot.message_handler(commands=["weather"])
 @fj_gate
 def weather_cmd(m):
@@ -950,6 +973,9 @@ def weather_cmd(m):
         bot.reply_to(m, "⚠️ Weather service temporarily unavailable.")
 
 
+# ═══════════════════════════════════════════════════════════════
+# WEB SEARCH
+# ═══════════════════════════════════════════════════════════════
 def pure_python_search(query):
     try:
         response = HTTP_SESSION.get(
@@ -988,6 +1014,9 @@ def search_cmd(m):
     send_answer(m.chat.id, m.message_id, prompt, m.from_user.id, store_prompt=f"/search {query}")
 
 
+# ═══════════════════════════════════════════════════════════════
+# REMINDERS
+# ═══════════════════════════════════════════════════════════════
 def send_reminder(chat_id, task, user_tag):
     try:
         bot.send_message(chat_id, f"⏰ <b>REMINDER FOR {html.escape(user_tag)}</b>\n\n{html.escape(task)}", parse_mode="HTML")
@@ -1030,8 +1059,6 @@ def remind_cmd(m):
         )
         db_conn.commit()
     bot.reply_to(m, f"✅ Pakka! {minutes} minute baad yaad dila dunga.")
-
-
 @bot.message_handler(commands=["reminders"])
 @fj_gate
 def reminders_cmd(m):
@@ -1044,7 +1071,11 @@ def reminders_cmd(m):
     now = int(time.time())
     lines = [f"• {html.escape(t[:60])} - {max(1, (d - now) // 60)} min baad" for t, d in rows]
     bot.reply_to(m, "⏰ <b>Pending Reminders</b>\n\n" + "\n".join(lines))
-    
+
+
+# ═══════════════════════════════════════════════════════════════
+# PDF
+# ═══════════════════════════════════════════════════════════════
 @bot.message_handler(content_types=["document"])
 @fj_gate
 def pdf_handler(m):
@@ -1083,20 +1114,84 @@ def pdf_handler(m):
             os.remove(temp_path)
 
 
-@bot.message_handler(commands=["all"])
+# ═══════════════════════════════════════════════════════════════
+# ALL / TAGALL
+# ═══════════════════════════════════════════════════════════════
+@bot.message_handler(commands=["all", "tagall"])
 @fj_gate
 def all_cmd(m):
     text = m.text.partition(" ")[2].strip()
     if not text:
-        return bot.reply_to(m, "❌ Usage: /all message")
-    bot.reply_to(
-        m,
-        "📢 <b>ATTENTION EVERYONE!</b>\n\n" + f"{html.escape(text)}\n\n"
-        + "Telegram does not allow bots to automatically mention every group member.",
-        parse_mode="HTML",
-    )
+        return bot.reply_to(m, "❌ Usage: <code>/all message</code>")
+    if m.chat.type == "private":
+        return bot.reply_to(m, "❌ Ye command sirf group me chalti hai.")
+
+    try:
+        bot_info = bot.get_chat_member(m.chat.id, get_me().id)
+        is_admin = bot_info.status in ("administrator", "creator")
+    except Exception:
+        is_admin = False
+
+    if not is_admin:
+        return bot.reply_to(
+            m,
+            "⚠️ <b>Bot admin nahi hai</b>\n\n"
+            "Members ko tag karne ke liye pehle mujhe group me <b>admin</b> banao. "
+            "Admin banane ke baad ye command kaam karegi.",
+        )
+
+    bot.send_chat_action(m.chat.id, "typing")
+    try:
+        members = bot.get_chat_members(m.chat.id)
+    except Exception as e:
+        log.warning("get_chat_members failed: %s", e)
+        return bot.reply_to(
+            m,
+            "❌ Members list nahi mili.\n\n"
+            "Possible reasons:\n"
+            "• Bot admin nahi hai\n"
+            "• Group me member visibility off hai\n"
+            "• Group bahut bada hai (200+ members)",
+        )
+
+    mentions = []
+    for member in members:
+        u = getattr(member, "user", None)
+        if not u or u.is_bot or u.id == get_me().id:
+            continue
+        if u.username:
+            mentions.append(f"@{u.username}")
+        else:
+            name = html.escape(u.first_name or "User")
+            mentions.append(f'<a href="tg://user?id={u.id}">{name}</a>')
+
+    if not mentions:
+        return bot.reply_to(m, "😕 Koi member nahi mila mention karne ke liye.")
+
+    header = f"📢 <b>ATTENTION EVERYONE!</b>\n\n{html.escape(text)}\n\n"
+    chunk_size = 20
+    sent_any = False
+    for i in range(0, len(mentions), chunk_size):
+        batch = mentions[i:i + chunk_size]
+        body = (header if i == 0 else "") + " ".join(batch)
+        try:
+            bot.send_message(m.chat.id, body, parse_mode="HTML", disable_web_page_preview=True)
+            sent_any = True
+            time.sleep(1)
+        except Exception as e:
+            log.warning("tagall chunk failed: %s", e)
+            break
+
+    if sent_any:
+        try:
+            bot.delete_message(m.chat.id, m.message_id)
+        except Exception:
+            pass
 
 
+# ═══════════════════════════════════════════════════════════════
+# COMMANDS & WELCOME
+# ═══════════════════════════════════════════════════════════════
 @bot.message_handler(commands=["chatid"])
 def chatid_cmd(m):
     bot.reply_to(
@@ -1111,11 +1206,19 @@ def chatid_cmd(m):
 def start(m):
     waiting.pop(m.from_user.id, None)
     save_user(m.from_user)
-    if must_join_first(m):
+    if must_join_first(m, force_refresh=True):
         return
     if m.chat.type == "private":
         text, kb = get_welcome_data(m.from_user)
-        bot.send_message(m.chat.id, text, reply_markup=kb)
+        try:
+            bot.send_message(m.chat.id, text, reply_markup=kb, parse_mode="HTML")
+        except Exception as e:
+            log.error("start welcome failed: %s", repr(e))
+            try:
+                bot.send_message(m.chat.id, text, parse_mode="HTML")
+            except Exception as e2:
+                log.error("start welcome fallback failed: %s", repr(e2))
+                bot.send_message(m.chat.id, "✨ WELCOME TO RANKVERSE AI\n\nAb aap bot use kar sakte ho!")
     else:
         save_chat(m.chat)
         bot.reply_to(m, "👋 Hey! Main RANKVERSE AI hoon. Kuch bhi puchna ho to mujhe @mention karo ya mere message pe reply karo. Commands ke liye /help.")
@@ -1134,7 +1237,7 @@ def reset(m):
 @fj_gate
 def help_command(m):
     kb = types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("🔙 Back", callback_data="back_to_menu"))
-    bot.send_message(m.chat.id, HELP_TEXT, reply_markup=kb)
+    bot.send_message(m.chat.id, HELP_TEXT, reply_markup=kb, parse_mode="HTML")
 
 
 @bot.message_handler(commands=["stats"])
@@ -1148,6 +1251,9 @@ def stats_cmd(m):
     bot.reply_to(m, f"📊 <b>Bot Stats</b>\n\n👤 Users: {users}\n👥 Groups: {chats}\n⏰ Pending reminders: {pend}\n🧠 Active chats in memory: {len(sessions)}")
 
 
+# ═══════════════════════════════════════════════════════════════
+# CALLBACKS
+# ═══════════════════════════════════════════════════════════════
 @bot.callback_query_handler(func=lambda call: True)
 def callbacks(call):
     if call.data == "fj_verify":
@@ -1178,27 +1284,23 @@ def callbacks(call):
         except Exception:
             pass
 
-        try:
-            text, kb = get_welcome_data(user)
-        except Exception as e:
-            log.error("Welcome data failed: %s", repr(e))
-            text = "✨ <b>WELCOME TO RANKVERSE AI</b>\n\nAb aap bot use kar sakte ho!"
-            kb = None
-
+        text, kb = get_welcome_data(user)
         sent_ok = False
         try:
-            if kb:
-                bot.send_message(call.message.chat.id, text, reply_markup=kb, parse_mode="HTML")
-            else:
-                bot.send_message(call.message.chat.id, text, parse_mode="HTML")
+            bot.send_message(call.message.chat.id, text, reply_markup=kb, parse_mode="HTML")
             sent_ok = True
         except Exception as e:
-            log.error("Welcome send failed: %s", repr(e))
+            log.error("fj_verify welcome failed: %s", repr(e))
             try:
-                bot.send_message(call.message.chat.id, "✅ Verified! Ab aap bot use kar sakte ho.")
+                bot.send_message(call.message.chat.id, text, parse_mode="HTML")
                 sent_ok = True
             except Exception as e2:
-                log.error("Fallback send failed: %s", repr(e2))
+                log.error("fj_verify fallback failed: %s", repr(e2))
+                try:
+                    bot.send_message(call.message.chat.id, "✨ WELCOME TO RANKVERSE AI\n\nAb aap bot use kar sakte ho!")
+                    sent_ok = True
+                except Exception as e3:
+                    log.error("fj_verify plain fallback failed: %s", repr(e3))
 
         if sent_ok:
             try:
@@ -1215,13 +1317,13 @@ def callbacks(call):
     if call.data == "help_menu":
         kb = types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("🔙 Back", callback_data="back_to_menu"))
         try:
-            bot.edit_message_text(HELP_TEXT, call.message.chat.id, call.message.message_id, reply_markup=kb)
+            bot.edit_message_text(HELP_TEXT, call.message.chat.id, call.message.message_id, reply_markup=kb, parse_mode="HTML")
         except Exception:
             pass
     elif call.data == "back_to_menu":
         text, kb = get_welcome_data(call.from_user)
         try:
-            bot.edit_message_text(text, call.message.chat.id, call.message.message_id, reply_markup=kb)
+            bot.edit_message_text(text, call.message.chat.id, call.message.message_id, reply_markup=kb, parse_mode="HTML")
         except Exception:
             pass
     elif call.data == "bc_prompt":
@@ -1235,6 +1337,10 @@ def callbacks(call):
         )
 
 
+
+# ═══════════════════════════════════════════════════════════════
+# BROADCAST & MESSAGE HANDLERS
+# ═══════════════════════════════════════════════════════════════
 def do_broadcast(m):
     if not is_owner(m.from_user):
         return
@@ -1264,8 +1370,10 @@ def do_broadcast(m):
 
 def addressed_to_bot(m, text):
     low = (text or "").lower()
-    replied = m.reply_to_message and m.reply_to_message.from_user and m.reply_to_message.from_user.id == get_me().id
-    return f"@{get_me().username.lower()}" in low or "rankverse" in low or bool(replied)
+    me = get_me()
+    replied = bool(m.reply_to_message and m.reply_to_message.from_user and me and m.reply_to_message.from_user.id == me.id)
+    username = getattr(me, "username", "") if me else ""
+    return (bool(username) and f"@{username.lower()}" in low) or "rankverse" in low or replied
 
 
 @bot.message_handler(content_types=["photo"])
@@ -1315,6 +1423,9 @@ def text_handler(m):
     send_answer(m.chat.id, m.message_id, prompt[:6000], m.from_user.id)
 
 
+# ═══════════════════════════════════════════════════════════════
+# MAIN
+# ═══════════════════════════════════════════════════════════════
 def main():
     init_db()
     try:
@@ -1329,4 +1440,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-    
