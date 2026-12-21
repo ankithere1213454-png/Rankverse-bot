@@ -67,8 +67,135 @@ def keep_alive():
         target=lambda: app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8080)), use_reloader=False),
         daemon=True,
     ).start()
+    # ═══════════════════════════════════════════════════════════════
+# FORCE JOIN  (new)
+# ═══════════════════════════════════════════════════════════════
+FORCE_JOIN_ENABLED = os.getenv("FORCE_JOIN", "true").strip().lower() == "true"
+
+FORCE_CHANNELS = [
+    {
+        "label": "📢 Tech Store Channel",
+        "url": "https://t.me/tech_storee_zen",
+        "chat_id": "@tech_storee_zen",
+    },
+    {
+        "label": "🔒 Private Group 1",
+        "url": "https://t.me/+S_DpEuEA9ZszZjJl",
+        "chat_id": "-1005635979683",
+    },
+    {
+        "label": "🔒 Private Group 2",
+        "url": "https://t.me/+yrDdzLn3Yk4yNzQ1",
+        "chat_id": "-1005697510139",
+    },
+]
+
+_membership_cache = {}
+_group_fj_cache = {}
+GROUP_FJ_INTERVAL = 3600
+CACHE_TTL = 20
 
 
+def get_missing_channels(user_id, force_refresh=False):
+    now = time.time()
+    if not force_refresh:
+        cached = _membership_cache.get(user_id)
+        if cached and now - cached[0] < CACHE_TTL:
+            return cached[1]
+
+    missing = []
+    for ch in FORCE_CHANNELS:
+        cid = ch.get("chat_id")
+        if not cid:
+            continue
+        try:
+            member = bot.get_chat_member(cid, user_id)
+            if member.status in ("left", "kicked"):
+                missing.append(ch)
+        except Exception as e:
+            log.debug("fj verify error %s: %s", cid, e)
+
+    _membership_cache[user_id] = (now, missing)
+    if len(_membership_cache) > 5000:
+        _membership_cache.clear()
+    return missing
+
+
+def build_fj_markup(missing):
+    kb = types.InlineKeyboardMarkup()
+    missing_ids = {id(ch) for ch in missing}
+    for ch in FORCE_CHANNELS:
+        mark = "➕" if id(ch) in missing_ids else "✅"
+        kb.add(types.InlineKeyboardButton(f"{mark} {ch['label']}", url=ch["url"]))
+    kb.add(types.InlineKeyboardButton("🔄 Verify & Continue", callback_data="fj_verify"))
+    return kb
+
+
+def show_force_join(chat_id, missing):
+    text = (
+        "🚫 <b>FORCE JOIN REQUIRED</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "Bot use karne ke liye pehle in channels/groups me join karo:\n\n"
+    )
+    for ch in FORCE_CHANNELS:
+        text += f"• {ch['label']}\n"
+    text += "\n👇 Join sab, phir <b>Verify</b> button dabao ✅"
+    kb = build_fj_markup(missing)
+    try:
+        bot.send_message(chat_id, text, reply_markup=kb, disable_web_page_preview=True)
+    except Exception as e:
+        log.warning("fj send failed: %s", e)
+
+
+def must_join_first(m):
+    if not FORCE_JOIN_ENABLED:
+        return False
+    user = m.from_user
+    if not user or is_owner(user):
+        return False
+
+    if m.chat.type in ("group", "supergroup"):
+        text = m.text or m.caption or ""
+        bot_me_obj = get_me()
+        mentioned = bool(bot_me_obj) and f"@{bot_me_obj.username.lower()}" in text.lower()
+        replied = (
+            m.reply_to_message
+            and m.reply_to_message.from_user
+            and bot_me_obj
+            and m.reply_to_message.from_user.id == bot_me_obj.id
+        )
+        is_cmd = text.startswith("/")
+        if not (mentioned or replied or is_cmd):
+            return False
+
+    if m.chat.type == "private":
+        missing = get_missing_channels(user.id, force_refresh=True)
+    else:
+        missing = get_missing_channels(user.id)
+
+    if not missing:
+        return False
+
+    if m.chat.type == "private":
+        show_force_join(m.chat.id, missing)
+    else:
+        key = (user.id, m.chat.id)
+        now = time.time()
+        if now - _group_fj_cache.get(key, 0) >= GROUP_FJ_INTERVAL:
+            _group_fj_cache[key] = now
+            show_force_join(m.chat.id, missing)
+    return True
+
+
+def fj_gate(handler):
+    def wrapped(m):
+        if must_join_first(m):
+            return
+        return handler(m)
+    return wrapped
+# ═══════════════════════════════════════════════════════════════
+# END FORCE JOIN
+# ═══════════════════════════════════════════════════════════════
 SYSTEM = r"""You are RANKVERSE AI, a friendly and highly accurate AI tutor for school and exam students (Boards, JEE, NEET) and also a normal conversational assistant.
 
 PERSONALITY (talk like a real, caring senior / friend who is good at studies, not like a robot):
@@ -203,10 +330,7 @@ def get_welcome_data(user):
     kb.add(types.InlineKeyboardButton("➕ Add to Group", url=f"https://t.me/{get_me().username}?startgroup=true"))
     if is_owner(user):
         kb.add(types.InlineKeyboardButton("📢 Owner Announcement", callback_data="bc_prompt"))
-    return text, kb
-
-
-_SUP_PAIRS = dict(zip("0123456789+-=()nixyabcdefghjklmoprstuvwzT", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱˣʸᵃᵇᶜᵈᵉᶠᵍʰʲᵏˡᵐᵒᵖʳˢᵗᵘᵛʷᶻᵀ"))
+    return text, kb_SUP_PAIRS = dict(zip("0123456789+-=()nixyabcdefghjklmoprstuvwzT", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱˣʸᵃᵇᶜᵈᵉᶠᵍʰʲᵏˡᵐᵒᵖʳˢᵗᵘᵛʷᶻᵀ"))
 SUP = str.maketrans(_SUP_PAIRS)
 SUP_OK = set(_SUP_PAIRS)
 SUB = str.maketrans("0123456789+-=()aehijklmnoprstuvx", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ")
@@ -397,9 +521,7 @@ def safe_send(chat_id, text, reply_to=None, reply_markup=None):
         send_chunk(chat_id, chunk, reply_to if i == 0 else None, reply_markup if last else None)
         if not last:
             time.sleep(0.3)
-
-
-db_lock = threading.Lock()
+            db_lock = threading.Lock()
 db_conn = sqlite3.connect(DB_FILE, check_same_thread=False, timeout=15)
 db_conn.execute("PRAGMA journal_mode=WAL")
 
@@ -412,6 +534,7 @@ def init_db():
             "CREATE TABLE IF NOT EXISTS reminders(id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER, "
             "user_id INTEGER, user_tag TEXT, task TEXT, due_at INTEGER, sent INTEGER DEFAULT 0)"
         )
+        db_conn.execute("CREATE TABLE IF NOT EXISTS fj_ack(user_id INTEGER PRIMARY KEY, ts INTEGER)")
         db_conn.commit()
 
 
@@ -593,9 +716,7 @@ def arg_text(m):
     if not text and m.reply_to_message:
         text = (m.reply_to_message.text or m.reply_to_message.caption or "").strip()
     return text
-
-
-LANG_ALIASES = {
+    LANG_ALIASES = {
     "hi": "Hindi", "hin": "Hindi", "hindi": "Hindi", "en": "English", "eng": "English", "english": "English",
     "hinglish": "Hinglish (Hindi written in Roman letters)", "ur": "Urdu", "urdu": "Urdu",
     "bn": "Bengali", "bengali": "Bengali", "bangla": "Bengali", "ta": "Tamil", "tamil": "Tamil",
@@ -629,6 +750,7 @@ def parse_translation(raw):
 
 
 @bot.message_handler(commands=["translate", "tr"])
+@fj_gate
 def translate_cmd(m):
     args = (m.text or "").partition(" ")[2].strip()
     if not args:
@@ -660,9 +782,7 @@ def translate_cmd(m):
     if parsed["note"]:
         msg += f"\n\n💡 <i>{html.escape(parsed['note'])}</i>"
     safe_send(m.chat.id, msg, reply_to=m.message_id)
-
-
-STUDY_PROMPTS = {
+    STUDY_PROMPTS = {
     "explain": (
         "Explain this topic simply for a student: {t}\n\n"
         "Format: <b>heading</b>, one-line definition, then 'Samajhne ke liye' with 3-5 short bullets, "
@@ -724,7 +844,7 @@ def make_study_handler(name):
 
 for _name in STUDY_PROMPTS:
     _cmds = [_name] + (["solve"] if _name == "steps" else [])
-    bot.message_handler(commands=_cmds)(make_study_handler(_name))
+    bot.message_handler(commands=_cmds)(fj_gate(make_study_handler(_name)))
 
 
 QUIZ_SYSTEM = (
@@ -765,6 +885,7 @@ def parse_quiz_json(raw):
 
 
 @bot.message_handler(commands=["quiz"])
+@fj_gate
 def quiz_cmd(m):
     args = arg_text(m)
     if not args:
@@ -790,9 +911,8 @@ def quiz_cmd(m):
             time.sleep(0.4)
         except Exception as e:
             log.warning("send_poll failed: %s", e)
-
-
-@bot.message_handler(commands=["weather"])
+            @bot.message_handler(commands=["weather"])
+@fj_gate
 def weather_cmd(m):
     city = m.text.partition(" ")[2].strip()
     if not city:
@@ -843,6 +963,7 @@ def pure_python_search(query):
 
 
 @bot.message_handler(commands=["search"])
+@fj_gate
 def search_cmd(m):
     query = arg_text(m)
     if not query:
@@ -885,6 +1006,7 @@ def reminder_worker():
 
 
 @bot.message_handler(commands=["remind"])
+@fj_gate
 def remind_cmd(m):
     args = m.text.partition(" ")[2].strip()
     match = re.match(r"(\d+)\s*(d|day|days|h|hr|hrs|hour|hours|m|min|mins|minute|minutes)\s+(.+)", args, re.I | re.S)
@@ -905,6 +1027,7 @@ def remind_cmd(m):
 
 
 @bot.message_handler(commands=["reminders"])
+@fj_gate
 def reminders_cmd(m):
     with db_lock:
         rows = db_conn.execute(
@@ -915,9 +1038,8 @@ def reminders_cmd(m):
     now = int(time.time())
     lines = [f"• {html.escape(t[:60])} - {max(1, (d - now) // 60)} min baad" for t, d in rows]
     bot.reply_to(m, "⏰ <b>Pending Reminders</b>\n\n" + "\n".join(lines))
-
-
-@bot.message_handler(content_types=["document"])
+    @bot.message_handler(content_types=["document"])
+@fj_gate
 def pdf_handler(m):
     save_user(m.from_user)
     if m.chat.type in ("group", "supergroup"):
@@ -955,6 +1077,7 @@ def pdf_handler(m):
 
 
 @bot.message_handler(commands=["all"])
+@fj_gate
 def all_cmd(m):
     text = m.text.partition(" ")[2].strip()
     if not text:
@@ -967,10 +1090,22 @@ def all_cmd(m):
     )
 
 
+@bot.message_handler(commands=["chatid"])
+def chatid_cmd(m):
+    bot.reply_to(
+        m,
+        f"🆔 <b>Chat ID:</b> <code>{m.chat.id}</code>\n"
+        f"<b>Type:</b> {m.chat.type}\n"
+        f"<b>Title:</b> {html.escape(m.chat.title or 'N/A')}",
+    )
+
+
 @bot.message_handler(commands=["start"])
 def start(m):
     waiting.pop(m.from_user.id, None)
     save_user(m.from_user)
+    if must_join_first(m):
+        return
     if m.chat.type == "private":
         text, kb = get_welcome_data(m.from_user)
         bot.send_message(m.chat.id, text, reply_markup=kb)
@@ -980,6 +1115,7 @@ def start(m):
 
 
 @bot.message_handler(commands=["reset"])
+@fj_gate
 def reset(m):
     waiting.pop(m.from_user.id, None)
     with sessions_lock:
@@ -988,6 +1124,7 @@ def reset(m):
 
 
 @bot.message_handler(commands=["help"])
+@fj_gate
 def help_command(m):
     kb = types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("🔙 Back", callback_data="back_to_menu"))
     bot.send_message(m.chat.id, HELP_TEXT, reply_markup=kb)
@@ -1022,6 +1159,25 @@ def callbacks(call):
             bot.edit_message_text(text, call.message.chat.id, call.message.message_id, reply_markup=kb)
         except Exception:
             pass
+    elif call.data == "fj_verify":
+        user = call.from_user
+        missing = get_missing_channels(user.id, force_refresh=True)
+        if missing:
+            names = ", ".join(ch["label"] for ch in missing)
+            try:
+                bot.answer_callback_query(call.id, f"❌ Abhi bhi join nahi kiye: {names}", show_alert=True)
+            except Exception:
+                pass
+            return
+        try:
+            bot.answer_callback_query(call.id, "✅ Verified! Ab bot chalu hai.")
+        except Exception:
+            pass
+        text, kb = get_welcome_data(user)
+        try:
+            bot.edit_message_text(text, call.message.chat.id, call.message.message_id, reply_markup=kb)
+        except Exception:
+            bot.send_message(call.message.chat.id, text, reply_markup=kb)
     elif call.data == "bc_prompt":
         if not is_owner(call.from_user):
             return
@@ -1063,6 +1219,7 @@ def addressed_to_bot(m, text):
 
 
 @bot.message_handler(content_types=["photo"])
+@fj_gate
 def photo_handler(m):
     save_user(m.from_user)
     if waiting.get(m.from_user.id) == "broadcast" and is_owner(m.from_user):
@@ -1086,6 +1243,7 @@ def photo_handler(m):
 
 
 @bot.message_handler(content_types=["text"])
+@fj_gate
 def text_handler(m):
     if not m.from_user or not m.text:
         return
@@ -1121,3 +1279,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    
