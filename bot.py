@@ -783,7 +783,7 @@ def translate_cmd(m):
     if parsed["note"]:
         msg += f"\n\n💡 <i>{html.escape(parsed['note'])}</i>"
     safe_send(m.chat.id, msg, reply_to=m.message_id)
-    STUDY_PROMPTS = {
+STUDY_PROMPTS = {
     "explain": (
         "Explain this topic simply for a student: {t}\n\n"
         "Format: <b>heading</b>, one-line definition, then 'Samajhne ke liye' with 3-5 short bullets, "
