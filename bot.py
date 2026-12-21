@@ -1150,10 +1150,68 @@ def stats_cmd(m):
 
 @bot.callback_query_handler(func=lambda call: True)
 def callbacks(call):
+    if call.data == "fj_verify":
+        user = call.from_user
+        missing = get_missing_channels(user.id, force_refresh=True)
+        if missing:
+            names = ", ".join(ch["label"] for ch in missing)
+            try:
+                bot.answer_callback_query(
+                    call.id,
+                    f"❌ Abhi bhi join nahi mila: {names}\n\nLink khol ke Join dabao, 2 sec baad phir Verify karo.",
+                    show_alert=True,
+                )
+            except Exception:
+                pass
+            try:
+                bot.edit_message_reply_markup(
+                    chat_id=call.message.chat.id,
+                    message_id=call.message.message_id,
+                    reply_markup=build_fj_markup(missing),
+                )
+            except Exception:
+                pass
+            return
+
+        try:
+            bot.answer_callback_query(call.id, "✅ Verified! Welcome dashboard khul raha hai...")
+        except Exception:
+            pass
+
+        try:
+            text, kb = get_welcome_data(user)
+        except Exception as e:
+            log.error("Welcome data failed: %s", repr(e))
+            text = "✨ <b>WELCOME TO RANKVERSE AI</b>\n\nAb aap bot use kar sakte ho!"
+            kb = None
+
+        sent_ok = False
+        try:
+            if kb:
+                bot.send_message(call.message.chat.id, text, reply_markup=kb, parse_mode="HTML")
+            else:
+                bot.send_message(call.message.chat.id, text, parse_mode="HTML")
+            sent_ok = True
+        except Exception as e:
+            log.error("Welcome send failed: %s", repr(e))
+            try:
+                bot.send_message(call.message.chat.id, "✅ Verified! Ab aap bot use kar sakte ho.")
+                sent_ok = True
+            except Exception as e2:
+                log.error("Fallback send failed: %s", repr(e2))
+
+        if sent_ok:
+            try:
+                bot.delete_message(call.message.chat.id, call.message.message_id)
+            except Exception as e:
+                log.warning("Old FJ delete failed: %s", repr(e))
+        return
+
     try:
         bot.answer_callback_query(call.id)
     except Exception:
         pass
+
     if call.data == "help_menu":
         kb = types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("🔙 Back", callback_data="back_to_menu"))
         try:
@@ -1166,30 +1224,15 @@ def callbacks(call):
             bot.edit_message_text(text, call.message.chat.id, call.message.message_id, reply_markup=kb)
         except Exception:
             pass
-    elif call.data == "fj_verify":
-        user = call.from_user
-        missing = get_missing_channels(user.id, force_refresh=True)
-        if missing:
-            names = ", ".join(ch["label"] for ch in missing)
-            try:
-                bot.answer_callback_query(call.id, f"❌ Abhi bhi join nahi kiye: {names}", show_alert=True)
-            except Exception:
-                pass
-            return
-        try:
-            bot.answer_callback_query(call.id, "✅ Verified! Ab bot chalu hai.")
-        except Exception:
-            pass
-        text, kb = get_welcome_data(user)
-        try:
-            bot.edit_message_text(text, call.message.chat.id, call.message.message_id, reply_markup=kb)
-        except Exception:
-            bot.send_message(call.message.chat.id, text, reply_markup=kb)
     elif call.data == "bc_prompt":
         if not is_owner(call.from_user):
             return
         waiting[call.from_user.id] = "broadcast"
-        bot.send_message(call.message.chat.id, "📢 <b>Broadcast Mode ON</b>\n\nSend your announcement now.\nUse /reset to cancel.", parse_mode="HTML")
+        bot.send_message(
+            call.message.chat.id,
+            "📢 <b>Broadcast Mode ON</b>\n\nSend your announcement now.\nUse /reset to cancel.",
+            parse_mode="HTML",
+        )
 
 
 def do_broadcast(m):
