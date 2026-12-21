@@ -527,6 +527,11 @@ db_conn = sqlite3.connect(DB_FILE, check_same_thread=False, timeout=15)
 db_conn.execute("PRAGMA journal_mode=WAL")
 
 
+db_lock = threading.Lock()
+db_conn = sqlite3.connect(DB_FILE, check_same_thread=False, timeout=15)
+db_conn.execute("PRAGMA journal_mode=WAL")
+
+
 def init_db():
     with db_lock:
         db_conn.execute("CREATE TABLE IF NOT EXISTS users(user_id INTEGER PRIMARY KEY, username TEXT, first_name TEXT, joined_at INTEGER)")
