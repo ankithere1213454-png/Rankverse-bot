@@ -20,15 +20,14 @@ from flask import Flask
 
 load_dotenv()
 
-MODEL = os.getenv("MODEL", "openai/gpt-oss-120b").strip()
-FALLBACK_MODEL = os.getenv("FALLBACK_MODEL", "llama-3.3-70b-versatile").strip()
+BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
+WEATHER_API_KEY = os.getenv("WEATHER_API_KEY", "").strip()
 
-# Vision models (photo samajhne ke liye)
-VISION_MODEL = os.getenv("VISION_MODEL", "qwen/qwen-2.5-vl-7b-instruct:free").strip()
-VISION_FALLBACK = os.getenv("VISION_FALLBACK", "meta-llama/llama-4-scout-17b-16e-instruct").strip()
 MODEL = os.getenv("MODEL", "openai/gpt-oss-120b").strip()
 FALLBACK_MODEL = os.getenv("FALLBACK_MODEL", "llama-3.3-70b-versatile").strip()
-VISION_MODEL = os.getenv("VISION_MODEL", "nvidia/nemotron-3.5-super-vl:free").strip()
+VISION_MODEL = os.getenv("VISION_MODEL", "qwen/qwen-2.5-vl-7b-instruct:free").strip()
 VISION_FALLBACK = os.getenv("VISION_FALLBACK", "meta-llama/llama-4-scout-17b-16e-instruct").strip()
 
 GROUP_LINK = "https://t.me/rankverse_sectiongc"
